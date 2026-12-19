@@ -37,6 +37,9 @@ model User {
   name                String?
   role                String                @default("USER")
   plan                String                @default("FREE")
+  planSource          String?
+  planStartedAt       DateTime?
+  planExpiresAt       DateTime?
   stripeCustomerId    String?               @unique
   subscriptionId      String?               @unique
   subscriptionStatus  String?
@@ -405,4 +408,43 @@ model OrganizationConfig {
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+model PlanConfig {
+  id              String    @id @default(cuid())
+  planKey         String    @unique
+  displayName     String
+  eyebrow         String?
+  audience        String
+  description     String
+  benefits        Json
+  priceCents      Int       @default(0)
+  currency        String    @default("USD")
+  billingPeriod   String    @default("MONTHLY")
+  isFreeEnabled   Boolean   @default(false)
+  freeMonths      Int       @default(0)
+  promoStartsAt   DateTime?
+  promoEndsAt     DateTime?
+  isVisible       Boolean   @default(true)
+  isFeatured      Boolean   @default(false)
+  sortOrder       Int       @default(0)
+  gatewayPriceId  String?
+  updatedByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([isVisible, sortOrder])
+}
+
+model PlanAuditLog {
+  id              String   @id @default(cuid())
+  planKey         String
+  changedByUserId String
+  changedByEmail  String
+  previousValue   Json
+  newValue        Json
+  createdAt       DateTime @default(now())
+
+  @@index([planKey])
+  @@index([createdAt])
 }

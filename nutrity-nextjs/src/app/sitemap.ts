@@ -4,7 +4,7 @@ import { getPosts } from '@/actions/db-actions'
 export const dynamic = 'force-dynamic'
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = 'https://nutrityglobal-tau.vercel.app'
+  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://nutrity.online').replace(/\/$/, '')
 
   // Get all published blog posts
   const posts = await getPosts().catch((error) => {

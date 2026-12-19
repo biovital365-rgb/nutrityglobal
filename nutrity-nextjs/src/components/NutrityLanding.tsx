@@ -23,6 +23,9 @@ import {
     Loader2
 } from "lucide-react";
 import { getPosts, getLandingConfig } from "@/actions/db-actions";
+import { getPublicPlans } from "@/actions/plan-actions";
+import { DEFAULT_PLAN_SEEDS, isPromoActive, type PublicPlan } from "@/lib/plan-config";
+import { PlansSection } from "@/components/PlansSection";
 import type { Post } from "@/lib/types";
 import { BrandLogo } from "@/components/BrandLogo";
 import { trackEvent } from "@/lib/analytics";
@@ -45,6 +48,7 @@ function educationalLandingCopy(value: unknown, fallback: string) {
 export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingProps) {
     const [recentPosts, setRecentPosts] = useState<Post[]>([]);
     const [landingConfig, setLandingConfig] = useState<any>(null);
+    const [publicPlans, setPublicPlans] = useState<PublicPlan[]>(DEFAULT_PLAN_SEEDS);
     const [isScrolled, setIsScrolled] = useState(false);
 
     useEffect(() => {
@@ -55,6 +59,10 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
         getPosts(undefined, true).then(posts => {
             setRecentPosts(posts.slice(0, 3));
         }).catch(err => console.error("Error fetching posts:", err));
+
+        getPublicPlans().then(plans => {
+            if (Array.isArray(plans) && plans.length > 0) setPublicPlans(plans);
+        }).catch(err => console.error("Error fetching public plans:", err));
 
         const urlParams = new URLSearchParams(window.location.search);
         let ref = urlParams.get("ref");
@@ -105,6 +113,8 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
         '--landing-bg': '#fbf8f1'
     } as React.CSSProperties;
 
+    const basicPromoPlan = publicPlans.find((plan) => plan.planKey === 'BASIC' && isPromoActive(plan));
+
     return (
         <div style={dynamicStyles} className="flex flex-col min-h-screen w-full bg-[var(--landing-bg)] text-[#2d3748] overflow-x-hidden selection:bg-[var(--landing-accent)] selection:text-white font-sans">
             {/* Sticky Navigation */}
@@ -118,16 +128,24 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
                         <a href="#alimentacion" className="text-xs font-bold uppercase tracking-widest text-[var(--landing-secondary)] hover:text-[var(--landing-route-blue)] transition-colors">Alimentación</a>
                         <a href="#movimiento" className="text-xs font-bold uppercase tracking-widest text-[var(--landing-secondary)] hover:text-[var(--landing-route-blue)] transition-colors">Movimiento</a>
                         <a href="#estrategias" className="text-xs font-bold uppercase tracking-widest text-[var(--landing-secondary)] hover:text-[var(--landing-route-blue)] transition-colors">Estrategias</a>
-                        <button onClick={() => startRoute("navigation_plans")} className="text-xs font-bold uppercase tracking-widest text-[var(--landing-secondary)] hover:text-[var(--landing-route-blue)] transition-colors">Planes</button>
+                        <a href="#planes" className="text-xs font-bold uppercase tracking-widest text-[var(--landing-secondary)] hover:text-[var(--landing-route-blue)] transition-colors">Planes</a>
                         <Link href="/blog" className="text-xs font-bold uppercase tracking-widest text-[var(--landing-secondary)] hover:text-[var(--landing-route-blue)] transition-colors">Blog</Link>
                     </nav>
-                    <button
-                        onClick={onAuthClick}
-                        aria-label="Acceder a Nutrity Global"
-                        className="bg-[var(--landing-primary)] text-white px-4 sm:px-6 py-3 rounded-xl text-xs font-bold uppercase tracking-widest shadow-lg hover:bg-[var(--landing-route-blue)] transition-all active:scale-95 border border-[var(--landing-primary)]"
-                    >
-                        Acceso
-                    </button>
+                    <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                        <a
+                            href="#planes"
+                            className="px-3 sm:px-4 py-3 rounded-xl text-xs font-bold uppercase tracking-widest text-[var(--landing-primary)] bg-white/90 border border-[var(--landing-primary)]/15 hover:bg-white hover:text-[var(--landing-route-blue)] transition-colors shadow-sm"
+                        >
+                            Planes
+                        </a>
+                        <button
+                            onClick={onAuthClick}
+                            aria-label="Acceder a Nutrity Global"
+                            className="bg-[var(--landing-primary)] text-white px-4 sm:px-6 py-3 rounded-xl text-xs font-bold uppercase tracking-widest shadow-lg hover:bg-[var(--landing-route-blue)] transition-all active:scale-95 border border-[var(--landing-primary)]"
+                        >
+                            Acceso
+                        </button>
+                    </div>
                 </div>
             </header>
 
@@ -165,17 +183,34 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
                                 {educationalLandingCopy(landingConfig?.heroSubtitle, "Tu Ruta Nutrity, paso a paso")}
                             </h2>
 
-                            <p className="text-base md:text-lg text-[#34495b] font-medium leading-relaxed mb-10 max-w-2xl mx-auto text-balance">
+                            <p className="text-base md:text-lg text-[#34495b] font-medium leading-relaxed mb-8 max-w-2xl mx-auto text-balance">
                                 {educationalLandingCopy(landingConfig?.heroDescription, "Educación, registro y acciones semanales para organizar tu bienestar con claridad.")}
                             </p>
 
-                            <button
-                                onClick={() => startRoute("hero")}
-                                className="bg-[var(--landing-accent)] text-[var(--landing-primary)] px-8 py-4 rounded-xl font-bold text-sm uppercase tracking-widest flex items-center justify-center gap-3 shadow-2xl shadow-[var(--landing-accent)]/20 hover:-translate-y-0.5 transition-all border border-[#d5aa00] mx-auto"
-                            >
-                                {educationalLandingCopy(landingConfig?.ctaText, "Crear mi Ruta Nutrity")}
-                                <ChevronRight className="w-5 h-5" />
-                            </button>
+                            {basicPromoPlan && (
+                                <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-emerald-300 bg-emerald-50 px-4 py-1.5 text-xs font-bold text-[#1e5233] shadow-sm">
+                                    <CheckCircle2 className="w-4 h-4 shrink-0 text-[#3a6447]" aria-hidden="true" />
+                                    <span>
+                                        {basicPromoPlan.displayName} gratis por {basicPromoPlan.freeMonths === 1 ? '1 mes' : `${basicPromoPlan.freeMonths} meses`} · sin tarjeta
+                                    </span>
+                                </div>
+                            )}
+
+                            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 w-full sm:w-auto">
+                                <button
+                                    onClick={() => startRoute("hero")}
+                                    className="w-full sm:w-auto bg-[var(--landing-accent)] text-[var(--landing-primary)] px-8 py-4 rounded-xl font-bold text-sm uppercase tracking-widest flex items-center justify-center gap-3 shadow-2xl shadow-[var(--landing-accent)]/20 hover:-translate-y-0.5 transition-all border border-[#d5aa00]"
+                                >
+                                    {educationalLandingCopy(landingConfig?.ctaText, "Crear mi Ruta Nutrity")}
+                                    <ChevronRight className="w-5 h-5" />
+                                </button>
+                                <a
+                                    href="#planes"
+                                    className="w-full sm:w-auto bg-white text-[var(--landing-primary)] px-7 py-4 rounded-xl font-bold text-sm uppercase tracking-widest flex items-center justify-center gap-2 border border-[var(--landing-primary)]/20 hover:border-[var(--landing-route-blue)] hover:text-[var(--landing-route-blue)] transition-all shadow-sm"
+                                >
+                                    Ver planes
+                                </a>
+                            </div>
                         </motion.div>
                     </div>
                 </section>
@@ -332,6 +367,8 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
                     </div>
                 </section>
 
+                <PlansSection plans={publicPlans} isAuthenticated={Boolean(user)} />
+
                 {/* Recent Blog Content */}
                 <section className="py-24 bg-[var(--landing-primary)] text-[var(--landing-bg)] relative border-t-4 border-[var(--landing-accent)]">
                     <div className="max-w-7xl mx-auto px-6">
@@ -382,7 +419,7 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
                 </section>
             </main>
 
-            <footer className="py-16 px-6 bg-[var(--landing-bg)] border-t border-[var(--landing-accent)]/20">
+            <footer className="py-16 pb-28 px-6 bg-[var(--landing-bg)] border-t border-[var(--landing-accent)]/20">
                 <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-8">
                     <div className="flex items-center gap-4">
                         <BrandLogo compact className="h-9 w-9" />
@@ -391,6 +428,7 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
                     <div className="flex flex-wrap justify-center gap-6 text-[10px] font-bold tracking-widest uppercase text-[#2d3748]">
                         <a href="#doble-ciclo" className="hover:text-[var(--landing-route-blue)] transition-colors">Cómo funciona</a>
                         <a href="#alimentacion" className="hover:text-[var(--landing-route-blue)] transition-colors">Alimentación</a>
+                        <a href="#planes" className="hover:text-[var(--landing-route-blue)] transition-colors">Planes</a>
                         <Link href="/blog" className="hover:text-[var(--landing-route-blue)] transition-colors">Blog</Link>
                         <Link href="/privacy" className="hover:text-[var(--landing-route-blue)] transition-colors">Privacidad</Link>
                         <Link href="/terms" className="hover:text-[var(--landing-route-blue)] transition-colors">Términos</Link>

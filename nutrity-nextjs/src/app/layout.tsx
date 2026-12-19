@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { AnalyticsConsent } from "@/components/AnalyticsConsent";
 
-const baseUrl = 'https://nutrityglobal-tau.vercel.app';
+const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://nutrity.online').replace(/\/$/, '');
 
 export const metadata: Metadata = {
   metadataBase: new URL(baseUrl),

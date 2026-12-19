@@ -17,7 +17,7 @@ export async function login(formData: FormData) {
   const { data: authData, error } = await supabase.auth.signInWithPassword(data);
 
   if (error) {
-    redirect("/auth?error=" + error.message);
+    redirect("/auth?error=" + encodeURIComponent(error.message));
   }
 
   if (authData?.user) {
@@ -52,14 +52,21 @@ export async function signup(formData: FormData) {
   const { data: authData, error } = await supabase.auth.signUp(data);
 
   if (error) {
-    redirect("/auth?error=" + error.message);
+    redirect("/auth?error=" + encodeURIComponent(error.message));
   }
 
-  if (authData?.user) {
+  if (authData?.user && authData.session) {
       await syncUserProfile({
           uid: authData.user.id,
           email: authData.user.email,
       });
+  }
+
+  if (!authData?.session) {
+    redirect(
+      "/auth?message=" +
+        encodeURIComponent("Revisa tu correo para confirmar tu cuenta antes de iniciar sesión.")
+    );
   }
 
   revalidatePath("/", "layout");

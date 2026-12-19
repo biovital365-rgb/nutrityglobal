@@ -4,7 +4,7 @@ import { AuthFormClient } from "@/components/AuthFormClient";
 import { BrandLogo } from "@/components/BrandLogo";
 
 export default async function AuthPage(props: {
-  searchParams: Promise<{ error?: string; mode?: string }>;
+  searchParams: Promise<{ error?: string; mode?: string; message?: string }>;
 }) {
   const searchParams = await props.searchParams;
   const isRegister = searchParams.mode === "register";
@@ -30,6 +30,12 @@ export default async function AuthPage(props: {
           </p>
         </div>
         
+        {searchParams?.message && !searchParams?.error && (
+          <div className="bg-emerald-50 text-emerald-800 p-4 rounded-xl text-sm mb-6 border border-emerald-200 flex items-start">
+            <span>{searchParams.message}</span>
+          </div>
+        )}
+
         {searchParams?.error && (
           <div className="bg-red-50 text-red-600 p-4 rounded-xl text-sm mb-6 border border-red-100 flex items-start">
             <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">

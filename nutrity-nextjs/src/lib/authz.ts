@@ -20,7 +20,7 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
 
   if (error || !user?.id) return null;
 
-  return prisma.user.findFirst({
+  const record = await prisma.user.findFirst({
     where: {
       deletedAt: null,
       OR: [
@@ -30,6 +30,49 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
     },
     include: { organization: true },
   });
+
+  if (
+    record &&
+    record.planSource === "PROMO" &&
+    record.planExpiresAt &&
+    record.planExpiresAt.getTime() <= Date.now()
+  ) {
+    const now = new Date();
+    const updatedCount = await prisma.user.updateMany({
+      where: {
+        id: record.id,
+        planSource: "PROMO",
+        planExpiresAt: { lte: now },
+      },
+      data: {
+        plan: "FREE",
+        planSource: "FREE",
+        planExpiresAt: null,
+        updatedAt: now,
+      },
+    });
+
+    if (updatedCount.count > 0) {
+      console.info(
+        "[PLAN_PROMO_EXPIRED]",
+        JSON.stringify({ userId: record.id, previousPlan: record.plan, at: now.toISOString() })
+      );
+      return {
+        ...record,
+        plan: "FREE",
+        planSource: "FREE",
+        planExpiresAt: null,
+        updatedAt: now,
+      };
+    }
+
+    return prisma.user.findFirst({
+      where: { id: record.id, deletedAt: null },
+      include: { organization: true },
+    });
+  }
+
+  return record;
 }
 
 export async function requireUser(): Promise<AuthenticatedUser> {

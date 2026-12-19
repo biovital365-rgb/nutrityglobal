@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { createClient } from "@/utils/supabase/server";
 import { revalidatePath } from "next/cache";
 import { sendWelcomeEmail } from "./email-actions";
+import { getPlanForKey } from "./plan-actions";
+import { addMonthsUTC, isPromoActive } from "@/lib/plan-config";
 import { getAuthenticatedUser, requireRole, requireUser, requireUserAccess } from "@/lib/authz";
 import { z } from "zod";
 
@@ -145,6 +147,14 @@ export async function syncUserProfile(_firebaseUser?: unknown, name?: string) {
                 });
             } else {
                 try {
+                    const now = new Date();
+                    const basicPlan = await getPlanForKey('BASIC');
+                    const promoGranted = Boolean(basicPlan && isPromoActive(basicPlan, now));
+                    const initialPlan = promoGranted ? 'BASIC' : 'FREE';
+                    const initialPlanSource = promoGranted ? 'PROMO' : 'FREE';
+                    const initialPlanExpiresAt =
+                        promoGranted && basicPlan ? addMonthsUTC(now, basicPlan.freeMonths) : null;
+
                     profile = await prisma.user.create({
                         data: {
                             id: crypto.randomUUID(),
@@ -152,9 +162,12 @@ export async function syncUserProfile(_firebaseUser?: unknown, name?: string) {
                             email: email,
                             name: name || String(user.user_metadata?.full_name || 'Nuevo Usuario'),
                             role: 'USER',
-                            plan: 'FREE',
+                            plan: initialPlan,
+                            planSource: initialPlanSource,
+                            planStartedAt: promoGranted ? now : null,
+                            planExpiresAt: initialPlanExpiresAt,
                             organizationId: null,
-                            updatedAt: new Date()
+                            updatedAt: now
                         },
                         include: { organization: true }
                     });
@@ -172,6 +185,38 @@ export async function syncUserProfile(_firebaseUser?: unknown, name?: string) {
                         throw error;
                     }
                 }
+            }
+        }
+
+        if (
+            profile &&
+            profile.planSource === 'PROMO' &&
+            profile.planExpiresAt &&
+            profile.planExpiresAt.getTime() <= Date.now()
+        ) {
+            const now = new Date();
+            const updatedCount = await prisma.user.updateMany({
+                where: {
+                    id: profile.id,
+                    planSource: 'PROMO',
+                    planExpiresAt: { lte: now }
+                },
+                data: {
+                    plan: 'FREE',
+                    planSource: 'FREE',
+                    planExpiresAt: null,
+                    updatedAt: now
+                }
+            });
+
+            if (updatedCount.count > 0) {
+                profile = {
+                    ...profile,
+                    plan: 'FREE',
+                    planSource: 'FREE',
+                    planExpiresAt: null,
+                    updatedAt: now
+                };
             }
         }
 
