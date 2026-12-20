@@ -18,10 +18,10 @@ export const metadata: Metadata = {
     siteName: "Nutrity Global",
     images: [
       {
-        url: `/freddy.png`,
-        width: 720,
-        height: 840,
-        alt: "Bio, vocero de BioVital.360 y Nutrity Global",
+        url: `/bio/01-hero-bio-telefono.png`,
+        width: 1024,
+        height: 1024,
+        alt: "Bio, vocero de Nutrity, junto a un teléfono con la app de hábitos",
       },
       {
         url: `/og-image.png`,
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Nutrity Global | Hábitos y salud metabólica",
     description: "Tu próximo paso, claro y posible. Educación y acompañamiento para organizar hábitos sostenibles.",
-    images: [`/freddy.png`],
+    images: [`/bio/01-hero-bio-telefono.png`],
   },
   icons: { icon: "/brand/nutrity-symbol-micro.svg", apple: "/brand/nutrity-symbol.svg" },
 };

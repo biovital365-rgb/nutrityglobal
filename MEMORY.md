@@ -311,3 +311,11 @@ Para garantizar cero "Schema Drift" y asegurar que el frontend procese correctam
   - Gating por plan + `dripDays` en `academic-actions.ts` y `toggleLessonProgress` protegido con `requireUserAccess` + `verifyLessonAccess`.
   - `uploadAcademyAsset` con validación MIME/tamaño (`<= 10 MB`) hacia bucket Supabase `academy-assets`.
 - **Admin de Academia (`AdminCoursesTab.tsx`)**: Sub-pestañas `Cursos`, `eBooks` (soft-hide `isVisible: false`), `Calendario` (`America/La_Paz`), y `Comunidad & Líderes` (`leaderboardEnabled` + `communityRules`).
+
+---
+
+## Fase 17 (Rama `feat/p0-2b-home-propuesta-3` — Apilada sobre `feat/p0-4-academia-skool`, pendiente de Preview)
+- **Propuesta 3 Fresca Mobile-First (8 Actos):** Alternancia claro (`#f7fbfa`/`#fbf8f1`) y oscuro azul petróleo (`#0c2735`/`#113446`), paleta teal/lima/esmeralda (0 morados), toggle de tema en header para alternar Hero claro (`01`) y Hero oscuro (`02`).
+- **Kit completo de 20 imágenes de Bio (`public/bio/01..20*.png`):** Todas mapeadas según `.images/README.md` con `alt` exactos y servidas vía `next/image` (WebP/AVIF, `priority` en hero, `loading="lazy"` en el resto).
+- **Actos implementados:** Acto 1 Hero (`Empieza hoy. Un paso realista a la vez.`), Acto 2 Dolores (`PainsSection.tsx`, `03-06`), Acto 3 Cómo funciona (`07-09`), Acto 4 Producto interactivo (`ProductPreviewSection.tsx`, `10-12`), Acto 5 Ruta 12 semanas (`RouteTimelineSection.tsx`, `13`), Acto 6 Planes desde Admin (`14-15` + `PlansSection.tsx`), Acto 7 Academia & Comunidad (`AcademyShowcaseSection.tsx`, `16-18`), Acto 8 FAQ (`19`), Blog y CTA final (`20`).
+- **Migración Academia Skool:** Confirmada aplicada en Supabase por el usuario (`Success. No rows returned`).
