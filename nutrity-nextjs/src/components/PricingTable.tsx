@@ -1,10 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
-import { motion } from "motion/react";
-import { Check, Star, Crown, Zap, Shield, ArrowRight } from 'lucide-react';
-import { createCheckoutSession, createCustomerPortal } from '@/actions/stripe-actions';
+import React, { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
+import { ArrowRight, Check, Crown, Gift, Loader2, Shield, Star, Zap } from 'lucide-react';
 import Link from 'next/link';
+import { createCheckoutSession, createCustomerPortal } from '@/actions/stripe-actions';
+import { getPublicPlans } from '@/actions/plan-actions';
+import {
+  billingPeriodLabel,
+  formatPlanPrice,
+  isPlanCurrentlyFree,
+  isPromoActive,
+  type PlanKey,
+  type PublicPlan,
+} from '@/lib/plan-config';
 import { trackEvent } from '@/lib/analytics';
 
 interface PricingTableProps {
@@ -12,181 +21,255 @@ interface PricingTableProps {
   userId: string;
 }
 
-export const PricingTable: React.FC<PricingTableProps> = ({ currentPlan = 'FREE', userId }) => {
-  const [loading, setLoading] = useState<string | null>(null);
+function getPlanVisuals(planKey: PlanKey) {
+  switch (planKey) {
+    case 'BASIC':
+      return {
+        icon: Zap,
+        color: 'bg-[#3a6447]/10 text-[#3a6447]',
+        borderColor: 'border-[#3a6447]/20',
+      };
+    case 'ADVANCED':
+      return {
+        icon: Star,
+        color: 'bg-[#ffcc00]/20 text-[#17324d]',
+        borderColor: 'border-[#ffcc00]',
+      };
+    case 'ELITE':
+      return {
+        icon: Crown,
+        color: 'bg-[#17324d]/10 text-[#17324d]',
+        borderColor: 'border-[#17324d]/25',
+      };
+    case 'FREE':
+    default:
+      return {
+        icon: Shield,
+        color: 'bg-emerald-500/10 text-emerald-700',
+        borderColor: 'border-emerald-500/20',
+      };
+  }
+}
 
-  const handleUpgrade = async (planType: 'BASIC' | 'ADVANCED' | 'ELITE') => {
-    setLoading(planType);
-    trackEvent('checkout_started', { plan: planType, source: 'stripe' });
-    const { url, error } = await createCheckoutSession(userId, planType);
+export const PricingTable: React.FC<PricingTableProps> = ({ currentPlan = 'FREE', userId }) => {
+  const [plans, setPlans] = useState<PublicPlan[]>([]);
+  const [isLoadingPlans, setIsLoadingPlans] = useState(true);
+  const [loading, setLoading] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getPublicPlans()
+      .then((fetched) => {
+        if (!active) return;
+        const paidOrPromoPlans = fetched
+          .filter((plan) => plan.isVisible && plan.planKey !== 'FREE')
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+        setPlans(paidOrPromoPlans);
+      })
+      .catch((error) => {
+        console.error('Error loading public plans:', error);
+        if (active) setStatusMessage('No se pudieron cargar los planes en este momento.');
+      })
+      .finally(() => {
+        if (active) setIsLoadingPlans(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleUpgrade = async (plan: PublicPlan) => {
+    setStatusMessage(null);
+
+    if (isPlanCurrentlyFree(plan)) {
+      const promoText = isPromoActive(plan)
+        ? ` por ${plan.freeMonths === 1 ? '1 mes' : `${plan.freeMonths} meses`}`
+        : '';
+      setStatusMessage(
+        `${plan.displayName} está disponible gratis${promoText} sin tarjeta de crédito. No se realiza ningún cobro.`
+      );
+      return;
+    }
+
+    if (plan.planKey === 'FREE') return;
+
+    setLoading(plan.planKey);
+    trackEvent('checkout_started', { plan: plan.planKey, source: 'stripe' });
+    const { url, error } = await createCheckoutSession(userId, plan.planKey);
     if (url) {
       window.location.assign(url);
     } else {
       console.error(error);
-      alert('Hubo un error al procesar la solicitud.');
+      setStatusMessage(error || 'Hubo un error al iniciar el pago.');
       setLoading(null);
     }
   };
 
   const handleManageBilling = async () => {
     setLoading('PORTAL');
+    setStatusMessage(null);
     const { url, error } = await createCustomerPortal(userId);
     if (url) {
       window.location.assign(url);
     } else {
       console.error(error);
-      alert('Hubo un error abriendo el portal de facturación.');
+      setStatusMessage(error || 'Hubo un error abriendo el portal de facturación.');
       setLoading(null);
     }
   };
 
-  const plans = [
-    {
-      type: 'BASIC',
-      name: 'Nutrity Plus',
-      eyebrow: 'Rutina mensual',
-      price: '9.99',
-      description: 'Convierte tu Ruta Nutrity en una rutina semanal.',
-      icon: Zap,
-      color: 'bg-nutrity-success/10 text-nutrity-success',
-      borderColor: 'border-nutrity-success/20',
-      features: [
-        '1 planificación semanal con IA al mes',
-        'Reporte educativo descargable',
-        'Registro personal de indicadores'
-      ],
-    },
-    {
-      type: 'ADVANCED',
-      name: 'Ruta Nutrity 12 semanas',
-      eyebrow: 'Programa educativo',
-      price: '49.00',
-      description: 'Sigue una ruta educativa completa con recursos y revisión de avances.',
-      popular: true,
-      icon: Star,
-      color: 'bg-nutrity-accent/10 text-nutrity-accent',
-      borderColor: 'border-nutrity-accent',
-      features: [
-        'Planificación semanal con IA sujeta a uso responsable',
-        'Reporte educativo de progreso',
-        'Solicitud de ajustes y revisión de avances',
-        'Acceso completo a Cursos y Recetario'
-      ],
-    },
-    {
-      type: 'ELITE',
-      name: 'Nutrity Profesional',
-      eyebrow: 'Herramientas para profesionales',
-      price: '149.00',
-      description: 'Espacio de gestión para coaches y profesionales autorizados.',
-      icon: Crown,
-      color: 'bg-purple-500/10 text-purple-500',
-      borderColor: 'border-purple-500/20',
-      features: [
-        'Panel administrativo para coach',
-        'Gestión de participantes de la organización',
-        'Aprobación manual de menús',
-        'Panel de actividad y seguimiento'
-      ],
-    }
-  ];
-
   return (
     <div className="w-full py-10">
       <div className="text-center mb-10">
-        <h2 className="text-3xl font-bold text-nutrity-primary mb-3">Elige el apoyo que necesitas</h2>
-        <p className="text-nutrity-gray-text max-w-xl mx-auto">Elige las herramientas y el acompañamiento educativo que mejor se adapten a tus próximos pasos.</p>
+        <h2 className="text-3xl font-bold text-[#17324d] mb-3">Elige el apoyo que necesitas</h2>
+        <p className="text-slate-600 max-w-xl mx-auto">
+          Elige las herramientas y el acompañamiento educativo que mejor se adapten a tus próximos pasos.
+        </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl mx-auto px-4">
-        {plans.map((plan) => {
-          const isCurrentPlan = currentPlan === plan.type;
-          
-          return (
-            <motion.div 
-              key={plan.type}
-              whileHover={{ y: -5 }}
-              className={`nutrity-card relative overflow-hidden flex flex-col p-8 ${plan.popular ? 'border-2 shadow-2xl shadow-nutrity-accent/10' : 'border'} ${plan.borderColor} transition-all duration-300`}
-            >
-              {plan.popular && (
-                <div className="absolute top-0 right-0 bg-nutrity-accent text-white px-4 py-1 text-[10px] font-bold uppercase tracking-widest rounded-bl-xl">
-                  Recomendado
-                </div>
-              )}
-              
-              <div className="flex justify-between items-center mb-6">
-                <div className="flex items-center gap-4">
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${plan.color}`}>
-                    <plan.icon className="w-6 h-6" />
+      {statusMessage && (
+        <div
+          role="status"
+          className="max-w-4xl mx-auto mb-8 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm font-semibold text-[#1e5233] text-center"
+        >
+          {statusMessage}
+        </div>
+      )}
+
+      {isLoadingPlans ? (
+        <div className="flex flex-col items-center justify-center py-16 gap-3">
+          <Loader2 className="w-7 h-7 animate-spin text-[#2f6fed]" aria-hidden="true" />
+          <p className="text-sm font-semibold text-[#17324d]">Cargando planes vigentes…</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl mx-auto px-4">
+          {plans.map((plan) => {
+            const isCurrentPlan = currentPlan.toUpperCase() === plan.planKey;
+            const promoActive = isPromoActive(plan);
+            const currentlyFree = isPlanCurrentlyFree(plan);
+            const visuals = getPlanVisuals(plan.planKey);
+            const Icon = visuals.icon;
+
+            return (
+              <motion.div
+                key={plan.planKey}
+                whileHover={{ y: -5 }}
+                className={`nutrity-card relative overflow-hidden flex flex-col p-8 ${
+                  plan.isFeatured ? 'border-2 shadow-2xl shadow-[#ffcc00]/15' : 'border'
+                } ${visuals.borderColor} transition-all duration-300`}
+              >
+                {plan.isFeatured && (
+                  <div className="absolute top-0 right-0 bg-[#ffcc00] text-[#17324d] px-4 py-1 text-[10px] font-bold uppercase tracking-widest rounded-bl-xl">
+                    Recomendado
                   </div>
-                  <div>
-                    <h3 className="text-xl font-bold">{plan.name}</h3>
-                    <p className="text-[10px] font-bold text-nutrity-gray-text opacity-60 uppercase tracking-widest">{plan.eyebrow}</p>
-                  </div>
-                </div>
-                {isCurrentPlan && (
-                  <span className="text-xs font-bold text-nutrity-primary bg-nutrity-bg py-1 px-2 rounded-full flex items-center gap-1">
-                    <Shield className="w-3 h-3" /> Activo
-                  </span>
                 )}
-              </div>
-              
-              <div className="mb-6">
-                <div className="flex items-baseline gap-1">
-                  <span className="text-4xl font-bold font-display">${plan.price}</span>
-                  <span className="text-nutrity-gray-text text-sm">/mes</span>
-                </div>
-                <p className="text-sm text-nutrity-gray-text mt-3 leading-relaxed">{plan.description}</p>
-              </div>
-              
-              <div className="space-y-4 mb-10 flex-1">
-                {plan.features.map((feat, i) => (
-                  <div key={i} className="flex items-start gap-3">
-                    <div className="mt-1 bg-nutrity-success/10 p-0.5 rounded-full">
-                      <Check className="w-3 h-3 text-nutrity-success" />
-                    </div>
-                    <span className="text-sm text-nutrity-primary/80 font-medium">{feat}</span>
-                  </div>
-                ))}
-              </div>
 
-              {isCurrentPlan ? (
-                <button 
-                  disabled
-                  className="w-full py-4 rounded-xl font-bold text-xs flex items-center justify-center gap-3 bg-nutrity-bg text-nutrity-gray-text cursor-not-allowed opacity-50"
-                >
-                  Tu Plan Actual
-                </button>
-              ) : (
-                <button
-                  onClick={() => handleUpgrade(plan.type as any)}
-                  disabled={loading !== null}
-                  className={`w-full py-4 rounded-xl font-bold text-xs flex items-center justify-center gap-3 transition-all ${
-                    loading === plan.type ? 'bg-nutrity-bg text-nutrity-gray-text cursor-wait' : 'bg-nutrity-primary text-white hover:bg-nutrity-accent shadow-lg shadow-nutrity-primary/20'
-                  }`}
-                >
-                  {loading === plan.type ? 'Procesando...' : 'Obtener Plan'}
-                  {loading !== plan.type && <ArrowRight className="w-4 h-4" />}
-                </button>
-              )}
-            </motion.div>
-          )
-        })}
-      </div>
+                <div className="flex justify-between items-start gap-3 mb-5">
+                  <div className="flex items-center gap-4">
+                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${visuals.color}`}>
+                      <Icon className="w-6 h-6" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <h3 className="text-xl font-bold text-[#17324d]">{plan.displayName}</h3>
+                      {plan.eyebrow && (
+                        <p className="text-[10px] font-bold text-[#3a6447] uppercase tracking-widest">
+                          {plan.eyebrow}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {isCurrentPlan && (
+                    <span className="text-xs font-bold text-[#17324d] bg-[#fbf8f1] border border-[#17324d]/10 py-1 px-2.5 rounded-full flex items-center gap-1 shrink-0">
+                      <Shield className="w-3 h-3" aria-hidden="true" /> Activo
+                    </span>
+                  )}
+                </div>
+
+                {promoActive && (
+                  <div className="inline-flex self-start items-center gap-1.5 rounded-full bg-emerald-100 text-[#1e5233] border border-emerald-300 px-3 py-1 text-[10px] font-bold uppercase tracking-wider mb-4">
+                    <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+                    Gratis por {plan.freeMonths === 1 ? '1 mes' : `${plan.freeMonths} meses`} · sin tarjeta
+                  </div>
+                )}
+
+                <div className="mb-6">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-4xl font-bold font-display text-[#17324d]">
+                      {formatPlanPrice(plan.priceCents, plan.currency)}
+                    </span>
+                    <span className="text-slate-500 text-sm">{billingPeriodLabel(plan.billingPeriod)}</span>
+                  </div>
+                  <p className="text-sm text-slate-600 mt-3 leading-relaxed">{plan.description}</p>
+                </div>
+
+                <div className="space-y-4 mb-10 flex-1">
+                  {plan.benefits.map((feat, i) => (
+                    <div key={`${plan.planKey}-${i}`} className="flex items-start gap-3">
+                      <div className="mt-1 bg-[#3a6447]/10 p-0.5 rounded-full shrink-0">
+                        <Check className="w-3 h-3 text-[#3a6447]" aria-hidden="true" />
+                      </div>
+                      <span className="text-sm text-[#17324d]/85 font-medium">{feat}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {isCurrentPlan ? (
+                  <button
+                    disabled
+                    className="w-full py-4 rounded-xl font-bold text-xs flex items-center justify-center gap-3 bg-[#fbf8f1] text-slate-500 border border-slate-200 cursor-not-allowed"
+                  >
+                    Tu Plan Actual
+                  </button>
+                ) : currentlyFree ? (
+                  <button
+                    type="button"
+                    onClick={() => handleUpgrade(plan)}
+                    className="w-full py-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 bg-[#3a6447] text-white hover:bg-[#2d5038] transition-all shadow-md"
+                  >
+                    <Gift className="w-4 h-4" aria-hidden="true" />
+                    Disponible gratis sin tarjeta
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleUpgrade(plan)}
+                    disabled={loading !== null}
+                    className={`w-full py-4 rounded-xl font-bold text-xs flex items-center justify-center gap-3 transition-all ${
+                      loading === plan.planKey
+                        ? 'bg-[#fbf8f1] text-slate-500 cursor-wait'
+                        : 'bg-[#17324d] text-white hover:bg-[#2f6fed] shadow-lg shadow-[#17324d]/20'
+                    }`}
+                  >
+                    {loading === plan.planKey ? 'Procesando...' : 'Obtener Plan'}
+                    {loading !== plan.planKey && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
+                  </button>
+                )}
+              </motion.div>
+            );
+          })}
+        </div>
+      )}
 
       {currentPlan !== 'FREE' && (
         <div className="mt-12 text-center">
-          <button 
+          <button
+            type="button"
             onClick={handleManageBilling}
             disabled={loading === 'PORTAL'}
-            className="text-sm font-medium text-nutrity-gray-text hover:text-nutrity-primary underline transition-colors"
+            className="text-sm font-medium text-slate-600 hover:text-[#17324d] underline transition-colors"
           >
             {loading === 'PORTAL' ? 'Cargando portal...' : 'Administrar mi suscripción (Portal de Facturación)'}
           </button>
         </div>
       )}
-      <p className="mx-auto mt-8 max-w-3xl text-center text-xs leading-5 text-nutrity-gray-text">
-        Precios en USD por mes. La suscripción se renueva hasta que la canceles desde el portal de facturación. Los impuestos aplicables se muestran antes de pagar. Consulta los <Link href="/terms" className="font-bold underline">Términos de Uso</Link>.
+      <p className="mx-auto mt-8 max-w-3xl text-center text-xs leading-5 text-slate-600">
+        Precios en USD. Las suscripciones pagadas se renuevan según su periodicidad hasta que las canceles desde el portal de facturación. Los impuestos aplicables se muestran antes de pagar. Consulta los{' '}
+        <Link href="/terms" className="font-bold underline text-[#17324d]">
+          Términos de Uso
+        </Link>
+        .
       </p>
     </div>
   );

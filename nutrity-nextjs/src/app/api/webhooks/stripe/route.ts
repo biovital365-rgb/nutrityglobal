@@ -5,8 +5,25 @@ import { prisma as db } from '@/lib/prisma';
 
 const ALLOWED_PLANS = new Set(['BASIC', 'ADVANCED', 'ELITE']);
 
-function planFromSubscription(subscription: Stripe.Subscription) {
+async function planFromSubscription(subscription: Stripe.Subscription): Promise<string | null> {
   const priceId = subscription.items.data[0]?.price.id;
+  if (!priceId) return null;
+
+  try {
+    const dbPlan = await db.planConfig.findFirst({
+      where: { gatewayPriceId: priceId },
+      select: { planKey: true },
+    });
+    if (dbPlan && ALLOWED_PLANS.has(dbPlan.planKey)) {
+      return dbPlan.planKey;
+    }
+  } catch (error: unknown) {
+    console.warn(
+      '[STRIPE_WEBHOOK_PLAN_LOOKUP_FALLBACK]',
+      JSON.stringify({ priceId, error: error instanceof Error ? error.message : 'Unknown error' })
+    );
+  }
+
   const entries = [
     ['BASIC', process.env.STRIPE_PRICE_BASIC],
     ['ADVANCED', process.env.STRIPE_PRICE_ADVANCED],
@@ -54,7 +71,7 @@ export async function POST(req: Request) {
               db.user.findUnique({ where: { id: userId } }),
               stripe.subscriptions.retrieve(subscriptionId),
             ]);
-            const planType = planFromSubscription(subscription);
+            const planType = await planFromSubscription(subscription);
             const isEntitled = subscription.status === 'active' || subscription.status === 'trialing';
             const customerMatches = Boolean(user?.stripeCustomerId && user.stripeCustomerId === session.customer);
             if (!user || !planType || !ALLOWED_PLANS.has(planType) || !isEntitled || !customerMatches) {
@@ -66,6 +83,9 @@ export async function POST(req: Request) {
                 subscriptionId: subscriptionId,
                 subscriptionStatus: subscription.status.toUpperCase(),
                 plan: planType,
+                planSource: 'STRIPE',
+                planStartedAt: new Date(),
+                planExpiresAt: null,
                 role: paidRole(user.role, planType),
               },
             });
@@ -86,7 +106,7 @@ export async function POST(req: Request) {
         });
 
         if (user) {
-          const planType = planFromSubscription(subscription);
+          const planType = await planFromSubscription(subscription);
           const isEntitled = subscription.status === 'active' || subscription.status === 'trialing';
           if (!isEntitled || !planType) {
             await db.user.update({
@@ -94,6 +114,8 @@ export async function POST(req: Request) {
               data: {
                 subscriptionStatus: subscription.status.toUpperCase(),
                 plan: 'FREE',
+                planSource: 'FREE',
+                planExpiresAt: null,
                 role: user.role === 'ADMIN' ? 'ADMIN' : 'USER',
               },
             });
@@ -103,6 +125,9 @@ export async function POST(req: Request) {
               data: {
                 subscriptionStatus: subscription.status.toUpperCase(),
                 plan: planType,
+                planSource: 'STRIPE',
+                planStartedAt: new Date(),
+                planExpiresAt: null,
                 role: paidRole(user.role, planType),
               },
             });

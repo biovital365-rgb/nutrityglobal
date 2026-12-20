@@ -279,3 +279,23 @@ Para garantizar cero "Schema Drift" y asegurar que el frontend procese correctam
     * **Vercel E2E Audit**: Verificación y despliegue exitoso (main) asegurando el requerimiento de Connection Pooling (Supabase pgbouncer port 6543) y el funcionamiento de barreras de planes para la generación de IA.
     * **DB Persistence Hotfixes (Producción)**: Corrección de un grave fallo de integridad relacional en Prisma al resolver CUIDs vs UUIDs (en `getInternalId`) que provocaba errores 500 durante la generación del Bio-Plan en el Onboarding.
     * **RLS & Server Actions Stabilization**: Estabilización del bypass de políticas RLS en Vercel utilizando obligatoriamente la variable `SUPABASE_SERVICE_ROLE_KEY`, garantizando el guardado de Citas Automáticas y Mediciones Clínicas desde componentes de servidor.
+
+---
+
+## Fase 14 (Rama `feat/p0-1-planes-visibles` — Pendiente de Preview y Aprobación)
+- **Fuente de Producción (Paso 0)**: Sincronizado desde `origin/main` (`35f62a8`, post-purga de historial). `production` (`ApexDigital-Tech/nutrityglobal.git`) devuelve `Repository not found`.
+- **Pasarela Oficial**: **Stripe mensual** (`FREE` -> Inicio, `BASIC` -> Plus `$9.99/mes`, `ADVANCED` -> Ruta Nutrity 12 semanas `$49/mes`, `ELITE` -> Profesional `$149/mes`).
+- **SSOT de Planes en DB**: Nuevos modelos aditivos `PlanConfig` y `PlanAuditLog` + columnas nullable `User.planSource`, `User.planStartedAt`, `User.planExpiresAt`. Migración SQL idempotente en `nutrity-nextjs/prisma/migrations/20261219_plan_config_and_promo.sql`.
+- **Gestor Admin**: Nueva pestaña `Planes` (`AdminPlansTab.tsx`, solo `ADMIN`) con validación Zod en servidor, registro de auditoría y `revalidatePath` automático.
+- **Promo Plus Gratis Inicial**: Nuevos usuarios reciben `BASIC` con `planSource: 'PROMO'` por el plazo configurado en Admin (inicial: `3` meses, sin tarjeta). Al vencer (`planExpiresAt <= now`), `getAuthenticatedUser()` y `syncUserProfile` degradan atómicamente a `FREE` sin borrar datos ni afectar usuarios pagados.
+- **Hardening Auth/Pagos**: `encodeURIComponent` en redirects de error de `auth-actions.ts`, manejo de `session === null` tras `signup` (muestra `?message=` en `/auth`), bloqueo de checkout Stripe cuando precio es `$0` o promo activa, lectura de `PlanConfig` en webhooks Stripe/PayPal, y eliminación de `nutrityglobal-tau.vercel.app` en `layout.tsx`, `robots.ts`, `sitemap.ts`.
+- **UI P0-1**: `PlansSection.tsx` (`#planes`), enlace `Planes` visible en header móvil/escritorio y CTA secundario en hero, `/terms` dinámico leyendo `getPublicPlans()`, `PricingTable.tsx` dinámico sin `purple-500`, y banner de vencimiento promo en `NutrityDashboard.tsx`.
+
+---
+
+## Fase 15 (Rama `feat/p0-2-rediseno-home` — Apilada sobre `feat/p0-1-planes-visibles`, pendiente de Preview)
+- **Rediseño Mobile-First (TikTok @biovital.360):** Header móvil compacto (`Logo + Planes + Acceso`, `min-h-[44px]`), sin scroll horizontal y barra CTA fija inferior en móvil con `env(safe-area-inset-bottom)` que se oculta automáticamente cuando `#planes` o `AnalyticsConsent` están visibles.
+- **Hero con Bio (`/freddy.png`):** Imagen optimizada con `next/image` (`priority`, AVIF/WebP, dimensiones `360x420` para evitar CLS), CTA `"Empezar gratis"`, CTA secundario `"Ver planes"` y microcopy dinámico leído exclusivamente desde `PlanConfig` (`isPromoActive(basicPlan)`). Se eliminó el spinner bloqueante de pantalla completa para mejorar LCP.
+- **Estructura en 8 bloques:** Hero → Cómo funciona (3 pasos) → Prueba visual interactiva del producto (`ProductPreviewSection.tsx`) → Ruta Nutrity 12 semanas (`RouteTimelineSection.tsx`) → Planes (`PlansSection.tsx`) → Preguntas frecuentes (`FaqSection.tsx`) → Artículos recientes con fallback digno → CTA final y footer legal.
+- **Animaciones con presupuesto:** CSS + `IntersectionObserver` (`LandingMotion.tsx`) y regla global `@media (prefers-reduced-motion: reduce)` en `globals.css`.
+- **Conversión y Medición sin PII:** Preservación de parámetros UTM (`src/lib/utm.ts`) hacia `/onboarding` y `/auth?mode=register`, eventos `sticky_cta_click` y `plan_clicked` añadidos a `/api/events` y `analytics.ts`, y metadatos Open Graph/Twitter actualizados con Bio en `layout.tsx`.

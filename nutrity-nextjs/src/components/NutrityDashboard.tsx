@@ -22,7 +22,7 @@ const DashboardAgendaTab = dynamic(() => import("./dashboard/tabs/DashboardAgend
 
 function publicPlanName(plan: unknown) {
     const key = typeof plan === "string" ? plan.toUpperCase() : "FREE";
-    return ({ FREE: "Nutrity Inicio", BASIC: "Nutrity Plus", ADVANCED: "Ruta Nutrity 12 semanas", ELITE: "Nutrity Profesional" } as Record<string, string>)[key] || "Nutrity Inicio";
+    return ({ FREE: "Inicio", BASIC: "Plus", ADVANCED: "Ruta Nutrity 12 semanas", ELITE: "Profesional" } as Record<string, string>)[key] || "Inicio";
 }
 
 function measurementUnit(type: string) {
@@ -85,6 +85,7 @@ import {
     Home
 } from "lucide-react";
 import { PricingTable } from './PricingTable';
+import { getPromoDaysRemaining } from '@/lib/plan-config';
 import { BrandLogo } from './BrandLogo';
 import { trackEventOnce } from '@/lib/analytics';
 import { Course, Micronutrient } from "../lib/types";
@@ -138,8 +139,23 @@ function hasCompleteProfile(profile: {
 
 export function NutrityDashboard({ results, user, userSubmissions = [], userQuizAttempts = [], onViewDetail, onGeneratePDF, onRequireAuth, onLogout, isGeneratingPDF, onMenuUpdate }: NutrityDashboardProps) {
     const isCoachOrAdminInit = user?.profile?.role === 'ADMIN' || user?.profile?.role === 'COACH' || user?.profile?.plan === 'ELITE';
-    const [activeTab, setActiveTab] = useState(isCoachOrAdminInit ? "organization" : "main");
+    const [activeTab, setActiveTab] = useState(() => {
+        if (typeof window !== 'undefined') {
+            const tabParam = new URLSearchParams(window.location.search).get('tab');
+            if (tabParam === 'subscription') return 'subscription';
+        }
+        return isCoachOrAdminInit ? "organization" : "main";
+    });
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
+    useEffect(() => {
+        if (typeof window !== 'undefined') {
+            const tabParam = new URLSearchParams(window.location.search).get('tab');
+            if (tabParam === 'subscription') {
+                setActiveTab('subscription');
+            }
+        }
+    }, []);
 
     useEffect(() => {
         if (activeTab === "subscription") trackEventOnce("plan_viewed", { source: "dashboard" });
@@ -821,6 +837,36 @@ export function NutrityDashboard({ results, user, userSubmissions = [], userQuiz
                 </header>
 
                 <div className="flex-1 overflow-y-auto p-8 scrollbar-hide">
+                    {user?.profile?.planSource === 'PROMO' && user?.profile?.planExpiresAt && (
+                        <div className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#17324d]">
+                            <div className="flex items-start sm:items-center gap-2.5">
+                                <Sparkles className="w-4 h-4 text-[#3a6447] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+                                <p className="leading-relaxed">
+                                    Tu acceso promocional a <strong>{publicPlanName(user?.profile?.plan)}</strong> vence el{' '}
+                                    <strong>
+                                        {new Date(user.profile.planExpiresAt).toLocaleDateString('es-ES', {
+                                            day: 'numeric',
+                                            month: 'long',
+                                            year: 'numeric',
+                                        })}
+                                    </strong>
+                                    {(() => {
+                                        const days = getPromoDaysRemaining(user.profile.planExpiresAt);
+                                        if (days === null) return null;
+                                        return ` (${days} ${days === 1 ? 'día restante' : 'días restantes'})`;
+                                    })()}
+                                    . Sin cargos automáticos.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('subscription')}
+                                className="shrink-0 self-start sm:self-auto px-4 py-2 rounded-xl bg-[#17324d] text-white font-bold uppercase tracking-wider text-[10px] hover:bg-[#3a6447] transition-colors"
+                            >
+                                Ver opciones de plan
+                            </button>
+                        </div>
+                    )}
                     <AnimatePresence mode="wait">
                         {activeTab === "organization" && (
                             <motion.div key="organization" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="h-full">

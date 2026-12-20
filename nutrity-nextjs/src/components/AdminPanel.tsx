@@ -21,6 +21,7 @@ import { AdminReportsTab } from "./admin/AdminReportsTab";
 import AdminBlogTab from "./admin/AdminBlogTab";
 import { AdminLandingTab } from "./admin/AdminLandingTab";
 import { AdminPaymentsTab } from "./admin/AdminPaymentsTab";
+import { AdminPlansTab } from "./admin/AdminPlansTab";
 import { AdminConversionsTab } from "./admin/AdminConversionsTab";
 import { AdminSubmissionsTab } from "./admin/AdminSubmissionsTab";
 import { DeleteConfirmModal, FieldInput } from "./admin/shared";
@@ -43,7 +44,7 @@ interface AdminPanelProps {
     onBackToDashboard?: () => void;
 }
 
-type AdminSection = "foods" | "micronutrients" | "menu" | "courses" | "users" | "crm" | "calendar" | "reports" | "blog" | "landing" | "payments" | "conversions" | "submissions";
+type AdminSection = "foods" | "micronutrients" | "menu" | "courses" | "users" | "crm" | "calendar" | "reports" | "blog" | "landing" | "payments" | "plans" | "conversions" | "submissions";
 
 // ─── Empty templates ─────────────────────────────────────────────────────────
 const emptyFood: Partial<FoodItem> = {
@@ -307,6 +308,7 @@ export function AdminPanel({ user }: AdminPanelProps) {
         { id: "submissions", icon: FileText, label: "Tareas", count: submissions?.length || 0 },
         { id: "landing", icon: LayoutTemplate, label: "Landing CMS", count: 1 },
         { id: "payments", icon: CreditCard, label: "Planes y Pagos", count: users?.filter(u => u.plan && u.plan !== "FREEMIUM")?.length || 0 },
+        ...(user?.profile?.role === "ADMIN" ? [{ id: "plans" as AdminSection, icon: CreditCard, label: "Planes", count: 4 }] : []),
     ];
 
     // ─── Filtered data ────────────────────────────────────────────────────────
@@ -388,7 +390,7 @@ export function AdminPanel({ user }: AdminPanelProps) {
             </AnimatePresence>
 
             {/* Search + Add bar */}
-            {!["menu", "crm", "reports", "blog", "landing", "conversions"].includes(section) && (
+            {!["menu", "crm", "reports", "blog", "landing", "conversions", "plans"].includes(section) && (
                 <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-center">
                     <div className="relative flex-1">
                         <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-nutrity-gray-text opacity-40" />
@@ -518,6 +520,10 @@ export function AdminPanel({ user }: AdminPanelProps) {
                             }
                         }}
                     />
+                )}
+
+                {section === "plans" && user?.profile?.role === "ADMIN" && (
+                    <AdminPlansTab />
                 )}
 
                 {section === "payments" && (

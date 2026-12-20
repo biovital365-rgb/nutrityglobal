@@ -3,6 +3,7 @@ export const ANALYTICS_CONSENT_KEY = "nutrity_analytics_consent";
 export type FunnelEvent =
   | "landing_view"
   | "primary_cta_click"
+  | "sticky_cta_click"
   | "onboarding_started"
   | "onboarding_step_completed"
   | "onboarding_safety_stop"
@@ -11,6 +12,7 @@ export type FunnelEvent =
   | "route_created"
   | "first_action_completed"
   | "plan_viewed"
+  | "plan_clicked"
   | "checkout_started"
   | "payment_confirmed"
   | "academy_unit_started"

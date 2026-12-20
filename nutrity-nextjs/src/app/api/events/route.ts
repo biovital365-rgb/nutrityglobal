@@ -1,7 +1,7 @@
 const EVENTS = new Set([
-  "landing_view", "primary_cta_click", "onboarding_started", "onboarding_step_completed",
+  "landing_view", "primary_cta_click", "sticky_cta_click", "onboarding_started", "onboarding_step_completed",
   "onboarding_safety_stop", "onboarding_completed", "account_created", "route_created",
-  "first_action_completed", "plan_viewed", "checkout_started", "payment_confirmed",
+  "first_action_completed", "plan_viewed", "plan_clicked", "checkout_started", "payment_confirmed",
   "academy_unit_started", "academy_unit_completed", "day_7_return",
 ]);
 

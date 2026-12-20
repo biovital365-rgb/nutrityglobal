@@ -3,6 +3,8 @@
 import Stripe from 'stripe';
 import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/authz';
+import { getPlanForKey } from '@/actions/plan-actions';
+import { isPlanCurrentlyFree } from '@/lib/plan-config';
 
 type PurchasablePlan = 'BASIC' | 'ADVANCED' | 'ELITE';
 
@@ -24,8 +26,8 @@ function getAppUrl() {
   return value.replace(/\/$/, '');
 }
 
-function getPriceId(plan: PurchasablePlan) {
-  const priceId = process.env[PLAN_PRICE_ENV[plan]];
+function resolvePriceId(plan: PurchasablePlan, configuredGatewayPriceId: string | null) {
+  const priceId = configuredGatewayPriceId?.trim() || process.env[PLAN_PRICE_ENV[plan]];
   if (!priceId || priceId.endsWith('_mock')) throw new Error('El precio solicitado no está configurado');
   return priceId;
 }
@@ -34,9 +36,16 @@ export async function createCheckoutSession(_userId: string, planType: Purchasab
   try {
     void _userId;
     const user = await requireUser();
+    const plan = await getPlanForKey(planType);
+
+    if (!plan || isPlanCurrentlyFree(plan)) {
+      return { error: 'Este plan está disponible sin costo en este momento y no requiere tarjeta.' };
+    }
+
     const stripe = getStripe();
-    const priceId = getPriceId(planType);
+    const priceId = resolvePriceId(planType, plan.gatewayPriceId);
     const appUrl = getAppUrl();
+    const mode: 'payment' | 'subscription' = plan.billingPeriod === 'ONE_TIME' ? 'payment' : 'subscription';
 
     let customerId = user.stripeCustomerId;
     if (!customerId) {
@@ -51,14 +60,16 @@ export async function createCheckoutSession(_userId: string, planType: Purchasab
 
     const session = await stripe.checkout.sessions.create({
       customer: customerId,
-      mode: 'subscription',
+      mode,
       payment_method_types: ['card'],
       line_items: [{ price: priceId, quantity: 1 }],
       success_url: `${appUrl}/dashboard?checkout=success`,
       cancel_url: `${appUrl}/dashboard?checkout=cancelled`,
       client_reference_id: user.id,
       metadata: { userId: user.id, planType },
-      subscription_data: { metadata: { userId: user.id, planType } },
+      ...(mode === 'subscription'
+        ? { subscription_data: { metadata: { userId: user.id, planType } } }
+        : {}),
     });
 
     return { url: session.url };
