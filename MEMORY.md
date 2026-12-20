@@ -319,3 +319,19 @@ Para garantizar cero "Schema Drift" y asegurar que el frontend procese correctam
 - **Kit completo de 20 imágenes de Bio (`public/bio/01..20*.png`):** Todas mapeadas según `.images/README.md` con `alt` exactos y servidas vía `next/image` (WebP/AVIF, `priority` en hero, `loading="lazy"` en el resto).
 - **Actos implementados:** Acto 1 Hero (`Empieza hoy. Un paso realista a la vez.`), Acto 2 Dolores (`PainsSection.tsx`, `03-06`), Acto 3 Cómo funciona (`07-09`), Acto 4 Producto interactivo (`ProductPreviewSection.tsx`, `10-12`), Acto 5 Ruta 12 semanas (`RouteTimelineSection.tsx`, `13`), Acto 6 Planes desde Admin (`14-15` + `PlansSection.tsx`), Acto 7 Academia & Comunidad (`AcademyShowcaseSection.tsx`, `16-18`), Acto 8 FAQ (`19`), Blog y CTA final (`20`).
 - **Migración Academia Skool:** Confirmada aplicada en Supabase por el usuario (`Success. No rows returned`).
+
+---
+
+## Fase 17B — Corrección Visual 02C (Misma rama `feat/p0-2b-home-propuesta-3`)
+- **Diagnóstico resuelto:** Eliminado `object-contain` y todo letterbox en las secciones corregidas (`CONTAIN_SCAN_DONE`: 0 coincidencias).
+- **Proporciones aplicadas según dimensiones reales de cada PNG:**
+  - Hero claro (`01`, `2288x1088`): recorte focal `object-cover object-[88%_center]` en `aspect-[5/4] sm:aspect-[4/3]` + badges flotantes (`Plus gratis`, `Ruta 12 semanas`).
+  - Hero oscuro (`02`, `2048x1152`): `aspect-video` exacto.
+  - Dolores (`03–06`): grilla editorial 2×2 en `aspect-[4/3]` `object-cover` (`06` con `object-[38%_center]`).
+  - Cómo funciona (`07–09`): `aspect-[16/10]` a sangre `object-cover` con paso y texto integrados debajo.
+  - Producto (`10–12`, `2048x1152`): `aspect-video` exacto en visor principal y miniaturas.
+  - Planes (`14–15`): tarjetas editoriales con imagen `aspect-video` a todo ancho arriba.
+  - Academia (`16–18`): `aspect-video` `object-cover` sin bandas negras.
+  - CTA final (`20`): `aspect-[16/9]` `object-cover` llenando el marco oscuro.
+- **Toggle:** Etiquetado explícitamente como **`Hero claro` / `Hero oscuro`** (mantiene la alternancia claro/oscuro por actos de la home).
+- **Banner `AnalyticsConsent`:** Compactado en móvil (`bottom-3`, `safe-area-inset-bottom`, botones `min-h-[38px]`) para no tapar píldoras ni CTA del hero.

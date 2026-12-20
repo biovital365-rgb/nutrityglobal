@@ -26,12 +26,23 @@ export function AnalyticsConsent() {
   if (choice) return null;
 
   return (
-    <aside className="fixed inset-x-4 bottom-4 z-[100] mx-auto max-w-3xl rounded-2xl border border-[#dce5de] bg-white p-5 text-[#17324d] shadow-2xl" aria-label="Preferencias de métricas">
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <p className="text-sm leading-6"><strong>Métricas opcionales.</strong> Podemos registrar eventos anónimos de navegación para mejorar el embudo. No enviamos síntomas, mediciones ni respuestas de salud. Consulta el <a href="/privacy" className="font-bold underline">Aviso de Privacidad</a>.</p>
+    <aside
+      className="fixed inset-x-3 bottom-3 z-[100] mx-auto max-w-3xl rounded-2xl border border-teal-900/15 bg-white/95 backdrop-blur-md px-4 py-3 text-[#0c2735] shadow-xl"
+      style={{ marginBottom: "env(safe-area-inset-bottom)" }}
+      aria-label="Preferencias de métricas"
+    >
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs leading-5 text-slate-700">
+          <strong className="text-[#0c2735]">Métricas opcionales.</strong> Eventos anónimos para mejorar la app, sin datos de salud.{" "}
+          <a href="/privacy" className="font-bold underline text-teal-800">Privacidad</a>.
+        </p>
         <div className="flex shrink-0 gap-2">
-          <button type="button" onClick={() => decide("denied")} className="rounded-xl border px-4 py-2 text-sm font-bold">Solo esenciales</button>
-          <button type="button" onClick={() => decide("granted")} className="rounded-xl bg-[#17324d] px-4 py-2 text-sm font-bold text-white">Aceptar métricas</button>
+          <button type="button" onClick={() => decide("denied")} className="min-h-[38px] rounded-xl border border-teal-900/15 px-3 py-1.5 text-xs font-bold text-[#0c2735] hover:bg-teal-50">
+            Solo esenciales
+          </button>
+          <button type="button" onClick={() => decide("granted")} className="min-h-[38px] rounded-xl bg-[#0c2735] px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800">
+            Aceptar
+          </button>
         </div>
       </div>
     </aside>

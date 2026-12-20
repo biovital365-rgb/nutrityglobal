@@ -201,16 +201,17 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setHeroTheme(isDarkHero ? "light" : "light" === heroTheme ? "dark" : "light")}
-              aria-label={isDarkHero ? "Cambiar hero a modo claro" : "Cambiar hero a modo oscuro"}
-              title={isDarkHero ? "Ver versión clara" : "Ver versión oscura"}
-              className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-2xl border transition-colors ${
+              onClick={() => setHeroTheme(isDarkHero ? "light" : "dark")}
+              aria-label={isDarkHero ? "Ver hero en modo claro" : "Ver hero en modo oscuro"}
+              title={isDarkHero ? "Cambiar hero a modo claro" : "Cambiar hero a modo oscuro"}
+              className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-2xl border px-3 text-[11px] font-bold transition-colors ${
                 isDarkHero
                   ? "border-teal-300/25 bg-[#113446] text-lime-300 hover:bg-[#17435a]"
                   : "border-teal-900/15 bg-white text-teal-800 hover:bg-teal-50"
               }`}
             >
-              {isDarkHero ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />}
+              {isDarkHero ? <Sun className="w-4 h-4 shrink-0" aria-hidden="true" /> : <Moon className="w-4 h-4 shrink-0" aria-hidden="true" />}
+              <span className="hidden sm:inline">{isDarkHero ? "Hero claro" : "Hero oscuro"}</span>
             </button>
             <a
               href="#planes"
@@ -334,28 +335,44 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
               </div>
             </div>
 
-            {/* Bio Kit Image 01 (claro) / 02 (oscuro) */}
+            {/* Bio Kit Image 01 (claro, recorte focal Bio+teléfono) / 02 (oscuro, 16:9 completo) */}
             <div className="lg:col-span-6 order-1 lg:order-2 flex justify-center">
-              <div
-                className={`relative w-full max-w-[320px] sm:max-w-[400px] lg:max-w-[500px] rounded-[36px] p-3 border shadow-2xl overflow-hidden ${
-                  isDarkHero
-                    ? "bg-[#113446]/80 border-teal-300/25 shadow-black/40"
-                    : "bg-white border-teal-900/10 shadow-teal-900/10"
-                }`}
-              >
-                <Image
-                  src={isDarkHero ? "/bio/02-hero-bio-oscuro.png" : "/bio/01-hero-bio-telefono.png"}
-                  alt={
+              <div className="relative w-full max-w-[390px] sm:max-w-[500px] lg:max-w-none">
+                <div
+                  className={`relative w-full overflow-hidden rounded-[32px] border shadow-2xl ${
                     isDarkHero
-                      ? "Bio y la app Nutrity sobre fondo oscuro con brillo teal"
-                      : "Bio, vocero de Nutrity, junto a un teléfono con la app de hábitos"
-                  }
-                  width={560}
-                  height={560}
-                  priority
-                  sizes="(max-width: 640px) 300px, (max-width: 1024px) 380px, 480px"
-                  className="w-full h-auto object-contain rounded-[28px]"
-                />
+                      ? "aspect-video border-teal-300/30 shadow-teal-950/60 bg-[#0a212d]"
+                      : "aspect-[5/4] sm:aspect-[4/3] border-teal-900/10 shadow-teal-900/15 bg-[#f7fbfa]"
+                  }`}
+                >
+                  <Image
+                    src={isDarkHero ? "/bio/02-hero-bio-oscuro.png" : "/bio/01-hero-bio-telefono.png"}
+                    alt={
+                      isDarkHero
+                        ? "Bio y la app Nutrity sobre fondo oscuro con brillo teal"
+                        : "Bio, vocero de Nutrity, junto a un teléfono con la app de hábitos"
+                    }
+                    width={960}
+                    height={720}
+                    priority
+                    sizes="(max-width: 640px) 94vw, (max-width: 1024px) 520px, 600px"
+                    className={`w-full h-full object-cover ${
+                      isDarkHero ? "object-center" : "object-[88%_center]"
+                    }`}
+                  />
+                </div>
+
+                {/* Floating Badges over Hero Image */}
+                {promoActive && (
+                  <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-lime-300 px-3.5 py-1.5 text-xs font-extrabold text-[#0c2735] shadow-lg shadow-lime-500/25 border border-lime-400/70 absolute -top-3 left-4">
+                    <Gift className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Plus gratis {promoMonthsText}</span>
+                  </div>
+                )}
+                <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#0c2735] px-3.5 py-1.5 text-xs font-bold text-white shadow-lg shadow-teal-950/30 border border-teal-300/25 absolute -bottom-3 right-4">
+                  <Sparkles className="w-3.5 h-3.5 text-lime-300 shrink-0" aria-hidden="true" />
+                  <span>Ruta 12 semanas</span>
+                </div>
               </div>
             </div>
           </div>
@@ -382,23 +399,25 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {HOW_IT_WORKS_CARDS.map((card, idx) => (
                 <RevealOnScroll key={card.src} delayMs={idx * 70}>
-                  <article className="h-full rounded-[28px] bg-white border border-teal-900/10 p-5 shadow-sm hover:shadow-lg hover:shadow-teal-900/5 transition-all flex flex-col">
-                    <div className="rounded-2xl overflow-hidden bg-[#edf7f4] mb-5 aspect-square flex items-center justify-center">
+                  <article className="h-full rounded-[28px] bg-white border border-teal-900/10 overflow-hidden shadow-sm hover:shadow-xl hover:shadow-teal-900/8 transition-all flex flex-col">
+                    <div className="w-full aspect-[16/10] overflow-hidden bg-[#edf7f4]">
                       <Image
                         src={card.src}
                         alt={card.alt}
-                        width={460}
-                        height={460}
+                        width={640}
+                        height={400}
                         loading="lazy"
-                        sizes="(max-width: 768px) 90vw, 320px"
-                        className="w-full h-full object-contain"
+                        sizes="(max-width: 768px) 94vw, 380px"
+                        className="w-full h-full object-cover object-center"
                       />
                     </div>
-                    <span className="text-xs font-extrabold tracking-widest text-teal-700 mb-1.5">
-                      PASO {card.step}
-                    </span>
-                    <h3 className="text-2xl font-bold text-[#0c2735] mb-2">{card.title}</h3>
-                    <p className="text-sm text-slate-600 leading-relaxed">{card.description}</p>
+                    <div className="p-5 sm:p-6 flex flex-col flex-1">
+                      <span className="inline-flex self-start rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-[10px] font-extrabold tracking-widest text-teal-800 mb-2">
+                        PASO {card.step}
+                      </span>
+                      <h3 className="text-2xl font-bold text-[#0c2735] mb-1.5">{card.title}</h3>
+                      <p className="text-sm text-slate-600 leading-relaxed">{card.description}</p>
+                    </div>
                   </article>
                 </RevealOnScroll>
               ))}
@@ -416,20 +435,23 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
         <div className="bg-white pt-16 px-4 sm:px-6 border-t border-teal-900/10">
           <div className="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6">
             <RevealOnScroll>
-              <div className="h-full rounded-[28px] bg-[#f4faf8] border border-teal-900/10 p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-5">
-                <Image
-                  src="/bio/14-planes-escalera.png"
-                  alt="Bio junto a una escalera de cuatro niveles de planes"
-                  width={220}
-                  height={220}
-                  loading="lazy"
-                  className="w-36 h-36 sm:w-40 sm:h-40 object-contain rounded-2xl bg-white p-2 shrink-0"
-                />
-                <div className="text-center sm:text-left">
+              <div className="h-full rounded-[28px] bg-[#f4faf8] border border-teal-900/10 overflow-hidden shadow-sm flex flex-col">
+                <div className="w-full aspect-video overflow-hidden bg-white">
+                  <Image
+                    src="/bio/14-planes-escalera.png"
+                    alt="Bio junto a una escalera de cuatro niveles de planes"
+                    width={768}
+                    height={432}
+                    loading="lazy"
+                    sizes="(max-width: 768px) 94vw, 560px"
+                    className="w-full h-full object-cover object-center"
+                  />
+                </div>
+                <div className="p-6">
                   <span className="text-[10px] font-bold uppercase tracking-widest text-teal-700">
                     Acto 6 · Escala a tu ritmo
                   </span>
-                  <h3 className="text-xl font-bold text-[#0c2735] mt-1">
+                  <h3 className="text-2xl font-bold text-[#0c2735] mt-1">
                     Cuatro niveles transparentes
                   </h3>
                   <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
@@ -440,21 +462,24 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
             </RevealOnScroll>
 
             <RevealOnScroll delayMs={70}>
-              <div className="h-full rounded-[28px] bg-[#0c2735] text-white border border-lime-400/30 p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-5">
-                <Image
-                  src="/bio/15-plus-gratis.png"
-                  alt="Bio celebrando con un regalo y confeti lima"
-                  width={220}
-                  height={220}
-                  loading="lazy"
-                  className="w-36 h-36 sm:w-40 sm:h-40 object-contain rounded-2xl bg-[#113446] p-2 shrink-0"
-                />
-                <div className="text-center sm:text-left">
+              <div className="h-full rounded-[28px] bg-[#0c2735] text-white border border-lime-400/30 overflow-hidden shadow-xl shadow-teal-950/20 flex flex-col">
+                <div className="w-full aspect-video overflow-hidden bg-[#113446]">
+                  <Image
+                    src="/bio/15-plus-gratis.png"
+                    alt="Bio celebrando con un regalo y confeti lima"
+                    width={768}
+                    height={432}
+                    loading="lazy"
+                    sizes="(max-width: 768px) 94vw, 560px"
+                    className="w-full h-full object-cover object-center"
+                  />
+                </div>
+                <div className="p-6">
                   <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-lime-300">
                     <Gift className="w-3.5 h-3.5" aria-hidden="true" />
                     {promoActive ? "Promoción activa" : "Empieza sin costo"}
                   </span>
-                  <h3 className="text-xl font-bold text-white mt-1">
+                  <h3 className="text-2xl font-bold text-white mt-1">
                     {promoActive
                       ? `Plus gratis por ${promoMonthsText}`
                       : "Plan Inicio gratuito"}
@@ -605,15 +630,15 @@ export function NutrityLanding({ user, onStart, onAuthClick }: NutrityLandingPro
             </RevealOnScroll>
 
             <RevealOnScroll delayMs={80} className="lg:col-span-5 flex justify-center">
-              <div className="rounded-[32px] overflow-hidden bg-[#113446] border border-teal-300/20 p-3 max-w-sm w-full shadow-2xl">
+              <div className="w-full max-w-lg rounded-[32px] overflow-hidden bg-[#0a212d] border border-teal-300/25 shadow-2xl shadow-black/40 aspect-[16/9]">
                 <Image
                   src="/bio/20-cta-final.png"
                   alt="Bio invitando a dar el primer paso hacia una puerta luminosa"
-                  width={460}
-                  height={460}
+                  width={768}
+                  height={432}
                   loading="lazy"
-                  sizes="(max-width: 1024px) 85vw, 380px"
-                  className="w-full h-auto object-contain rounded-2xl"
+                  sizes="(max-width: 1024px) 94vw, 480px"
+                  className="w-full h-full object-cover object-center"
                 />
               </div>
             </RevealOnScroll>

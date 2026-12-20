@@ -82,26 +82,28 @@ export function AcademyShowcaseSection({ isAuthenticated }: AcademyShowcaseProps
             const Icon = card.icon;
             return (
               <RevealOnScroll key={card.src} delayMs={idx * 70}>
-                <article className="h-full rounded-[28px] bg-[#113446]/90 border border-teal-300/15 p-5 flex flex-col hover:border-lime-300/40 transition-colors">
-                  <div className="rounded-2xl overflow-hidden bg-[#0a212d] mb-5 aspect-[4/3] flex items-center justify-center">
+                <article className="h-full rounded-[28px] bg-[#113446]/95 border border-teal-300/15 overflow-hidden flex flex-col hover:border-lime-300/40 shadow-xl shadow-black/20 transition-colors">
+                  <div className="w-full aspect-video overflow-hidden bg-[#0a212d]">
                     <Image
                       src={card.src}
                       alt={card.alt}
-                      width={520}
-                      height={390}
+                      width={640}
+                      height={360}
                       loading="lazy"
-                      sizes="(max-width: 768px) 92vw, 340px"
-                      className="w-full h-full object-contain"
+                      sizes="(max-width: 768px) 94vw, 380px"
+                      className="w-full h-full object-cover object-center"
                     />
                   </div>
-                  <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-lime-300 mb-2">
-                    <Icon className="w-4 h-4" aria-hidden="true" />
-                    <span>{card.eyebrow}</span>
+                  <div className="p-5 sm:p-6 flex flex-col flex-1">
+                    <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-lime-300 mb-2">
+                      <Icon className="w-4 h-4" aria-hidden="true" />
+                      <span>{card.eyebrow}</span>
+                    </div>
+                    <h3 className="text-xl font-bold text-white mb-2">{card.title}</h3>
+                    <p className="text-sm text-teal-100/80 leading-relaxed flex-1">
+                      {card.description}
+                    </p>
                   </div>
-                  <h3 className="text-xl font-bold text-white mb-2">{card.title}</h3>
-                  <p className="text-sm text-teal-100/80 leading-relaxed flex-1">
-                    {card.description}
-                  </p>
                 </article>
               </RevealOnScroll>
             );

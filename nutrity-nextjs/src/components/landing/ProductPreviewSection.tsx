@@ -110,14 +110,14 @@ export function ProductPreviewSection() {
               <p className="text-sm sm:text-base text-teal-100/85 leading-relaxed">
                 {active.description}
               </p>
-              <div className="grid grid-cols-3 gap-2 pt-2">
+              <div className="grid grid-cols-3 gap-2.5 pt-2">
                 {PREVIEW_ITEMS.map((thumb) => (
                   <button
                     key={thumb.id}
                     type="button"
                     onClick={() => setActiveTab(thumb.id)}
                     aria-label={`Ver vista ${thumb.label}`}
-                    className={`rounded-2xl overflow-hidden border-2 transition-all aspect-square bg-[#0a212d] ${
+                    className={`rounded-xl overflow-hidden border-2 transition-all aspect-video bg-[#0a212d] ${
                       thumb.id === activeTab
                         ? 'border-lime-400 scale-[1.02]'
                         : 'border-white/10 opacity-70 hover:opacity-100'
@@ -126,10 +126,10 @@ export function ProductPreviewSection() {
                     <Image
                       src={thumb.src}
                       alt={thumb.alt}
-                      width={180}
+                      width={320}
                       height={180}
                       loading="lazy"
-                      className="w-full h-full object-contain"
+                      className="w-full h-full object-cover"
                     />
                   </button>
                 ))}
@@ -137,15 +137,15 @@ export function ProductPreviewSection() {
             </div>
 
             <div className="lg:col-span-7">
-              <div className="rounded-3xl overflow-hidden bg-[#0a212d] border border-teal-300/15 aspect-[4/3] flex items-center justify-center p-2">
+              <div className="rounded-3xl overflow-hidden bg-[#0a212d] border border-teal-300/20 aspect-video shadow-2xl shadow-black/30">
                 <Image
                   src={active.src}
                   alt={active.alt}
-                  width={680}
-                  height={510}
+                  width={1024}
+                  height={576}
                   loading="lazy"
-                  sizes="(max-width: 1024px) 92vw, 600px"
-                  className="w-full h-full object-contain rounded-2xl"
+                  sizes="(max-width: 1024px) 92vw, 660px"
+                  className="w-full h-full object-cover object-center"
                 />
               </div>
             </div>
