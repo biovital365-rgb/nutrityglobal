@@ -1,8 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { motion } from 'motion/react';
 import { ArrowRight, Check, Gift, ShieldCheck, Sparkles, Star } from 'lucide-react';
 import {
   billingPeriodLabel,
@@ -11,6 +10,9 @@ import {
   isPromoActive,
   type PublicPlan,
 } from '@/lib/plan-config';
+import { trackEvent, trackEventOnce } from '@/lib/analytics';
+import { appendUtmParams } from '@/lib/utm';
+import { RevealOnScroll } from './landing/LandingMotion';
 
 interface PlansSectionProps {
   plans: PublicPlan[];
@@ -57,14 +59,32 @@ export function PlansSection({
   onSelectPlan,
   isAuthenticated = false,
 }: PlansSectionProps) {
+  const sectionRef = useRef<HTMLElement | null>(null);
   const visiblePlans = [...plans]
     .filter((plan) => plan.isVisible)
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
+  useEffect(() => {
+    const node = sectionRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          trackEventOnce('plan_viewed', { source: 'landing_plans' });
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.15 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <section
+      ref={sectionRef}
       id="planes"
-      className="scroll-mt-24 py-20 md:py-24 pb-28 px-4 sm:px-6 bg-white border-t border-[#ffcc00]/20"
+      className="scroll-mt-24 py-16 md:py-24 pb-24 px-4 sm:px-6 bg-white border-t border-[#ffcc00]/20"
     >
       <div className="max-w-7xl mx-auto">
         <div className="text-center max-w-3xl mx-auto mb-14">
@@ -93,18 +113,14 @@ export function PlansSection({
             const periodLabel = billingPeriodLabel(plan.billingPeriod);
 
             return (
-              <motion.article
-                key={plan.planKey}
-                initial={{ opacity: 0, y: 18 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ duration: 0.45, delay: index * 0.06 }}
-                className={`relative flex flex-col rounded-3xl p-6 sm:p-7 transition-all duration-300 ${
-                  plan.isFeatured
-                    ? 'bg-[#17324d] text-[#fbf8f1] border-2 border-[#ffcc00] shadow-2xl shadow-[#17324d]/20 xl:-translate-y-2'
-                    : 'bg-[#fbf8f1] text-[#17324d] border border-[#17324d]/10 hover:border-[#3a6447]/40 hover:shadow-xl hover:shadow-[#17324d]/5'
-                }`}
-              >
+              <RevealOnScroll key={plan.planKey} delayMs={index * 60}>
+                <article
+                  className={`relative h-full flex flex-col rounded-3xl p-6 sm:p-7 transition-all duration-300 ${
+                    plan.isFeatured
+                      ? 'bg-[#17324d] text-[#fbf8f1] border-2 border-[#ffcc00] shadow-2xl shadow-[#17324d]/20 xl:-translate-y-2'
+                      : 'bg-[#fbf8f1] text-[#17324d] border border-[#17324d]/10 hover:border-[#3a6447]/40 hover:shadow-xl hover:shadow-[#17324d]/5'
+                  }`}
+                >
                 {plan.isFeatured && (
                   <div className="inline-flex self-start items-center gap-1.5 rounded-full bg-[#ffcc00] px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-[#17324d] mb-4">
                     <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
@@ -231,8 +247,11 @@ export function PlansSection({
                 {onSelectPlan ? (
                   <button
                     type="button"
-                    onClick={() => onSelectPlan(plan)}
-                    className={`w-full py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 transition-all active:scale-[0.98] ${
+                    onClick={() => {
+                      trackEvent('plan_clicked', { plan: plan.planKey, source: 'landing_plans' });
+                      onSelectPlan(plan);
+                    }}
+                    className={`w-full min-h-[48px] py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 transition-all active:scale-[0.98] ${
                       plan.isFeatured
                         ? 'bg-[#ffcc00] text-[#17324d] hover:bg-[#f0c000] shadow-lg shadow-[#ffcc00]/20'
                         : plan.planKey === 'FREE' || promoActive
@@ -245,8 +264,9 @@ export function PlansSection({
                   </button>
                 ) : (
                   <Link
-                    href={href}
-                    className={`w-full py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 transition-all active:scale-[0.98] ${
+                    href={appendUtmParams(href)}
+                    onClick={() => trackEvent('plan_clicked', { plan: plan.planKey, source: 'landing_plans' })}
+                    className={`w-full min-h-[48px] py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 transition-all active:scale-[0.98] ${
                       plan.isFeatured
                         ? 'bg-[#ffcc00] text-[#17324d] hover:bg-[#f0c000] shadow-lg shadow-[#ffcc00]/20'
                         : plan.planKey === 'FREE' || promoActive
@@ -258,7 +278,8 @@ export function PlansSection({
                     <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                   </Link>
                 )}
-              </motion.article>
+              </article>
+              </RevealOnScroll>
             );
           })}
         </div>
