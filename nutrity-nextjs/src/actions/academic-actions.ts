@@ -10,23 +10,52 @@ import {
     requireRole,
     requireUserAccess,
 } from "@/lib/authz";
+import { canAccessCourseByPlan, isLessonDripUnlocked } from "@/lib/academy";
 
-function hasLessonAccess(user: { plan?: string | null; role?: string } | null, course: any, lesson: any) {
-    if (lesson.isFree) return true;
-    if (!user) return false;
-    if (user.role === 'ADMIN' || user.plan === 'ELITE') return true;
-    if (course.category === 'Ebook' && course.price === 0) return true;
-    const plan = (user.plan || 'FREE').toUpperCase();
-    const level = course.level || 1;
-    if (level === 1) return plan !== 'FREE' || lesson.order < 2;
-    if (level === 2 || level === 3) return plan !== 'FREE';
-    return !['FREE', 'BASIC', 'BÁSICO', 'BASICO'].includes(plan);
+interface AccessUserLike {
+    plan?: string | null;
+    role?: string;
+    createdAt?: Date | string | null;
 }
 
-function redactLockedLessons(course: any, user: { plan?: string | null; role?: string } | null) {
+interface CourseLike {
+    level?: number | null;
+    category?: string | null;
+    price?: number | null;
+}
+
+interface LessonLike {
+    order?: number | null;
+    isFree?: boolean | null;
+    dripDays?: number | null;
+    videoUrl?: string | null;
+    presentationUrl?: string | null;
+    pdfUrl?: string | null;
+    quiz?: unknown;
+    assignment?: unknown;
+}
+
+function hasLessonAccess(user: AccessUserLike | null, course: CourseLike, lesson: LessonLike) {
+    if (course.category === 'Ebook' && (course.price ?? 0) === 0) return true;
+    const planAllowed = canAccessCourseByPlan(
+        user?.plan,
+        user?.role,
+        course.level || 1,
+        lesson.order ?? 0,
+        Boolean(lesson.isFree)
+    );
+    if (!planAllowed) return false;
+    const drip = isLessonDripUnlocked(lesson.dripDays || 0, user?.createdAt, user?.role);
+    return drip.unlocked;
+}
+
+function redactLockedLessons<T extends CourseLike & { lessons: LessonLike[] }>(
+    course: T,
+    user: AccessUserLike | null
+) {
     return {
         ...course,
-        lessons: course.lessons.map((lesson: any) => hasLessonAccess(user, course, lesson) ? lesson : {
+        lessons: course.lessons.map((lesson) => hasLessonAccess(user, course, lesson) ? lesson : {
             ...lesson,
             videoUrl: null,
             presentationUrl: null,
@@ -123,6 +152,7 @@ export async function saveCourse(course: any, organizationId?: string) {
         level: Number(courseData.level) || 1,
         paypalUrl: courseData.paypalUrl || null,
         currency: courseData.currency || 'USD',
+        sortOrder: Number(courseData.sortOrder) || 0,
         isPublished: courseData.isPublished !== undefined ? courseData.isPublished : true,
         updatedAt: new Date(),
     };
@@ -153,6 +183,8 @@ export async function saveCourse(course: any, organizationId?: string) {
                 pdfUrl: lessonData.pdfUrl || null,
                 pdfInstructions: lessonData.pdfInstructions || null,
                 duration: lessonData.duration || null,
+                moduleTitle: lessonData.moduleTitle || null,
+                dripDays: Math.max(0, Number(lessonData.dripDays) || 0),
                 order: lessonData.order !== undefined ? lessonData.order : i,
                 isFree: lessonData.isFree || false
             };
@@ -214,12 +246,15 @@ export async function restoreCourse(id: string) {
 }
 
 export async function toggleLessonProgress(userId: string, lessonId: string, completed: boolean) {
-    const internalId = await getInternalId(userId);
-    
+    const { target } = await requireUserAccess(userId, { coachAllowed: true });
+    if (completed) {
+        await verifyLessonAccess(target.id, lessonId);
+    }
+
     await prisma.lessonProgress.upsert({
         where: {
             userId_lessonId: {
-                userId: internalId,
+                userId: target.id,
                 lessonId: lessonId
             }
         },
@@ -227,7 +262,8 @@ export async function toggleLessonProgress(userId: string, lessonId: string, com
             completed
         },
         create: {
-            userId: internalId,
+            userId: target.id,
+            organizationId: target.organizationId || null,
             lessonId: lessonId,
             completed
         }
@@ -375,24 +411,13 @@ export async function verifyLessonAccess(internalUserId: string, lessonId: strin
     });
     if (!lesson) throw new Error("Lesson not found");
 
-    if (user.plan === 'ELITE' || user.role === 'ADMIN') return true;
-
-    const courseNum = lesson.course.level || 1;
-
-    const plan = (user.plan || 'FREE').toUpperCase();
-    
-    if (lesson.course.category === 'Ebook' && lesson.course.price === 0) return true;
-
-    let isLocked = false;
-    if (courseNum === 1) {
-        if (plan === 'FREE' && lesson.order >= 2) isLocked = true;
-    } else if (courseNum === 2 || courseNum === 3) {
-        if (plan === 'FREE') isLocked = true;
-    } else if (courseNum >= 4) {
-        if (plan === 'FREE' || plan === 'BASIC' || plan === 'BÁSICO' || plan === 'BASICO') isLocked = true;
+    if (!hasLessonAccess(user, lesson.course, lesson)) {
+        const drip = isLessonDripUnlocked(lesson.dripDays || 0, user.createdAt, user.role);
+        if (!drip.unlocked) {
+            throw new Error("Forbidden: Esta lección aún no se desbloquea por goteo.");
+        }
+        throw new Error("Forbidden: Tu plan de suscripción no permite el acceso a esta lección.");
     }
-
-    if (isLocked) throw new Error("Forbidden: Tu plan de suscripción no permite el acceso a esta lección.");
     return true;
 }
 

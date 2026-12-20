@@ -299,3 +299,15 @@ Para garantizar cero "Schema Drift" y asegurar que el frontend procese correctam
 - **Estructura en 8 bloques:** Hero → Cómo funciona (3 pasos) → Prueba visual interactiva del producto (`ProductPreviewSection.tsx`) → Ruta Nutrity 12 semanas (`RouteTimelineSection.tsx`) → Planes (`PlansSection.tsx`) → Preguntas frecuentes (`FaqSection.tsx`) → Artículos recientes con fallback digno → CTA final y footer legal.
 - **Animaciones con presupuesto:** CSS + `IntersectionObserver` (`LandingMotion.tsx`) y regla global `@media (prefers-reduced-motion: reduce)` en `globals.css`.
 - **Conversión y Medición sin PII:** Preservación de parámetros UTM (`src/lib/utm.ts`) hacia `/onboarding` y `/auth?mode=register`, eventos `sticky_cta_click` y `plan_clicked` añadidos a `/api/events` y `analytics.ts`, y metadatos Open Graph/Twitter actualizados con Bio en `layout.tsx`.
+
+---
+
+## Fase 16 (Rama `feat/p0-4-academia-skool` — Apilada sobre `feat/p0-2-rediseno-home`, pendiente de Preview)
+- **Academia estilo Skool**: Reconstruida con navegación móvil-first `Comunidad | Cursos | eBooks | Calendario | Miembros` dentro de `DashboardAcademyTab.tsx`.
+- **Migración SQL aditiva**: `nutrity-nextjs/prisma/migrations/20261220_academia_skool.sql` (`CommunityPost`, `CommunityComment`, `CommunityLike`, `Ebook`, `EbookPurchase`, `AcademyEvent`, `AcademySettings`, `Course.sortOrder`, `Lesson.moduleTitle`, `Lesson.dripDays`).
+- **Seguridad y descargas firmadas**:
+  - `src/lib/signed-url.ts` + `/api/academic/ebook-download` (token HMAC con vencimiento 5 min, validación de usuario/derecho y streaming `https://` sin exponer URL origen).
+  - `createEbookCheckoutSession` (`mode: 'payment'`) + rama `kind: 'ebook'` en `webhooks/stripe/route.ts` verificando `payment_status === 'paid'`, `amount_total` y `currency`.
+  - Gating por plan + `dripDays` en `academic-actions.ts` y `toggleLessonProgress` protegido con `requireUserAccess` + `verifyLessonAccess`.
+  - `uploadAcademyAsset` con validación MIME/tamaño (`<= 10 MB`) hacia bucket Supabase `academy-assets`.
+- **Admin de Academia (`AdminCoursesTab.tsx`)**: Sub-pestañas `Cursos`, `eBooks` (soft-hide `isVisible: false`), `Calendario` (`America/La_Paz`), y `Comunidad & Líderes` (`leaderboardEnabled` + `communityRules`).

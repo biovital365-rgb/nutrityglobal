@@ -41,6 +41,7 @@ export interface Course {
     price: number
     paypalUrl?: string | null
     currency?: string | null
+    sortOrder?: number | null
     isPublished?: boolean
     lessons?: Lesson[]
     deletedAt?: string | Date | null
@@ -58,6 +59,8 @@ export interface Lesson {
     pdfUrl?: string | null
     pdfInstructions?: string | null
     duration: string
+    moduleTitle?: string | null
+    dripDays?: number | null
     order: number
     isFree: boolean
     quiz?: {

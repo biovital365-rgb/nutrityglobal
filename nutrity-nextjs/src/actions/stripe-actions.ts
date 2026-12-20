@@ -95,3 +95,79 @@ export async function createCustomerPortal(_userId: string) {
     return { error: error instanceof Error ? error.message : 'No se pudo abrir el portal' };
   }
 }
+
+export async function createEbookCheckoutSession(ebookId: string) {
+  try {
+    const user = await requireUser();
+    if (!ebookId || !ebookId.trim()) {
+      return { error: 'eBook inválido' };
+    }
+
+    const ebook = await prisma.ebook.findUnique({ where: { id: ebookId.trim() } });
+    if (!ebook || !ebook.isVisible || ebook.priceCents <= 0) {
+      return { error: 'Este eBook no está disponible para compra.' };
+    }
+
+    const existingPurchase = await prisma.ebookPurchase.findUnique({
+      where: { userId_ebookId: { userId: user.id, ebookId: ebook.id } },
+      select: { status: true },
+    });
+    if (existingPurchase?.status === 'PAID') {
+      return { error: 'Ya adquiriste este eBook.' };
+    }
+
+    const stripe = getStripe();
+    const appUrl = getAppUrl();
+
+    let customerId = user.stripeCustomerId;
+    if (!customerId) {
+      const customer = await stripe.customers.create({
+        email: user.email,
+        name: user.name || undefined,
+        metadata: { userId: user.id },
+      });
+      customerId = customer.id;
+      await prisma.user.update({ where: { id: user.id }, data: { stripeCustomerId: customerId } });
+    }
+
+    const lineItems = ebook.gatewayPriceId?.trim()
+      ? [{ price: ebook.gatewayPriceId.trim(), quantity: 1 }]
+      : [
+          {
+            price_data: {
+              currency: ebook.currency.toLowerCase(),
+              product_data: {
+                name: ebook.title,
+                ...(ebook.description.slice(0, 200)
+                  ? { description: ebook.description.slice(0, 200) }
+                  : {}),
+              },
+              unit_amount: ebook.priceCents,
+            },
+            quantity: 1,
+          },
+        ];
+
+    const session = await stripe.checkout.sessions.create({
+      customer: customerId,
+      mode: 'payment',
+      payment_method_types: ['card'],
+      line_items: lineItems,
+      success_url: `${appUrl}/dashboard?tab=academy&ebook_checkout=success`,
+      cancel_url: `${appUrl}/dashboard?tab=academy&ebook_checkout=cancelled`,
+      client_reference_id: user.id,
+      metadata: {
+        kind: 'ebook',
+        ebookId: ebook.id,
+        userId: user.id,
+        expectedAmountCents: String(ebook.priceCents),
+        expectedCurrency: ebook.currency,
+      },
+    });
+
+    return { url: session.url };
+  } catch (error) {
+    console.error('[STRIPE_EBOOK_CHECKOUT_ERROR]', error);
+    return { error: error instanceof Error ? error.message : 'No se pudo iniciar el pago del eBook' };
+  }
+}

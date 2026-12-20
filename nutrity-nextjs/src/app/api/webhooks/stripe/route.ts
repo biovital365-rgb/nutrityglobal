@@ -92,6 +92,57 @@ export async function POST(req: Request) {
             console.info('[NUTRITY_FUNNEL]', JSON.stringify({ event: 'payment_confirmed', path: '/api/webhooks/stripe', metadata: { plan: planType, source: 'stripe' }, at: new Date().toISOString() }));
             console.log(`User ${userId} upgraded to ${planType}`);
           }
+        } else if (session.mode === 'payment' && session.metadata?.kind === 'ebook') {
+          if (session.payment_status !== 'paid') {
+            return new NextResponse('Payment not completed', { status: 400 });
+          }
+          const ebookId = session.metadata.ebookId;
+          const userId = session.metadata.userId;
+          if (!ebookId || !userId) {
+            return new NextResponse('Missing ebook metadata', { status: 400 });
+          }
+
+          const [ebook, user] = await Promise.all([
+            db.ebook.findUnique({ where: { id: ebookId } }),
+            db.user.findUnique({ where: { id: userId }, select: { id: true } }),
+          ]);
+
+          if (
+            !ebook ||
+            !user ||
+            session.amount_total !== ebook.priceCents ||
+            (session.currency || '').toUpperCase() !== ebook.currency.toUpperCase()
+          ) {
+            return new NextResponse('Invalid ebook payment verification', { status: 400 });
+          }
+
+          await db.ebookPurchase.upsert({
+            where: { userId_ebookId: { userId: user.id, ebookId: ebook.id } },
+            update: {
+              amountCents: ebook.priceCents,
+              currency: ebook.currency,
+              stripeSessionId: session.id,
+              status: 'PAID',
+            },
+            create: {
+              userId: user.id,
+              ebookId: ebook.id,
+              amountCents: ebook.priceCents,
+              currency: ebook.currency,
+              stripeSessionId: session.id,
+              status: 'PAID',
+            },
+          });
+
+          console.info(
+            '[NUTRITY_FUNNEL]',
+            JSON.stringify({
+              event: 'ebook_purchased',
+              path: '/api/webhooks/stripe',
+              metadata: { ebookId: ebook.id, userId: user.id },
+              at: new Date().toISOString(),
+            })
+          );
         }
         break;
       }

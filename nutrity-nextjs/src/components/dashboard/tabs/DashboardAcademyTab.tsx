@@ -1,25 +1,122 @@
-import { motion } from "framer-motion";
-import { GraduationCap, Shield, Play, BookOpen, ArrowLeft, ArrowUpRight, CheckCircle2, Download, FileText, Lock } from "lucide-react";
+"use client";
+
+import { useState, useEffect, useMemo } from "react";
+import { motion, useReducedMotion } from "motion/react";
+import {
+    GraduationCap,
+    Play,
+    BookOpen,
+    ArrowLeft,
+    ArrowUpRight,
+    CheckCircle2,
+    Download,
+    FileText,
+    Lock,
+    Users,
+    Calendar,
+    MessageSquare,
+    Clock,
+} from "lucide-react";
 import * as dbService from "@/actions/db-actions";
 import { LessonAssignment } from "../../LessonAssignment";
 import { LessonQuiz } from "../../LessonQuiz";
 import { trackEvent } from "@/lib/analytics";
 import { educationalHealthCopy } from "@/lib/educational-copy";
+import { Course, Lesson } from "@/lib/types";
+import { getDirectImageUrl } from "@/lib/utils";
+import {
+    canAccessCourseCard,
+    canAccessCourseByPlan,
+    requiredPlanLabelForLevel,
+    isLessonDripUnlocked,
+    getVideoEmbedUrl,
+} from "@/lib/academy";
+import { AcademyCommunityView } from "../../academy/AcademyCommunityView";
+import { AcademyEbooksView } from "../../academy/AcademyEbooksView";
+import { AcademyCalendarView } from "../../academy/AcademyCalendarView";
+import { AcademyMembersView } from "../../academy/AcademyMembersView";
+
+export type SkoolTabKey = "community" | "courses" | "ebooks" | "calendar" | "members";
+
+export interface AcademyLesson extends Lesson {
+    moduleTitle?: string | null;
+    dripDays?: number | null;
+}
+
+export interface AcademyCourse extends Course {
+    sortOrder?: number | null;
+    lessons?: AcademyLesson[];
+}
+
+export interface AcademyUser {
+    id?: string;
+    uid?: string;
+    createdAt?: string | Date | null;
+    role?: string | null;
+    profile?: {
+        plan?: string | null;
+        role?: string | null;
+        createdAt?: string | Date | null;
+    } | null;
+}
+
+export interface AcademySubmission {
+    id?: string;
+    assignmentId: string;
+    [key: string]: unknown;
+}
+
+export interface AcademyQuizAttempt {
+    id?: string;
+    quizId: string;
+    [key: string]: unknown;
+}
 
 export interface DashboardAcademyTabProps {
-    courses: any[];
+    courses: AcademyCourse[];
     lessonProgress: Record<string, boolean>;
-    selectedCourse: any | null;
-    user: any;
-    setActiveLesson: (lesson: any) => void;
-    activeLesson: any | null;
-    setSelectedCourse: (course: any) => void;
+    selectedCourse: AcademyCourse | null;
+    user: AcademyUser | null;
+    setActiveLesson: (lesson: AcademyLesson | null) => void;
+    activeLesson: AcademyLesson | null;
+    setSelectedCourse: (course: AcademyCourse | null) => void;
     setLessonProgress: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
-    userSubmissions: any[];
-    userQuizAttempts: any[];
+    userSubmissions: AcademySubmission[];
+    userQuizAttempts: AcademyQuizAttempt[];
 }
 
 const educationalCopy = educationalHealthCopy;
+
+function inferCourseLevel(course: AcademyCourse): number {
+    if (typeof course.sortOrder === "number" && course.sortOrder > 0) {
+        return course.sortOrder;
+    }
+    const t = course.title.toLowerCase();
+    if (t.includes("método 50") || t.includes("metodo 50") || t.includes("curso 1")) return 1;
+    if (t.includes("código vitalidad") || t.includes("codigo vitalidad") || t.includes("curso 2")) return 2;
+    if (t.includes("escudo de fibra") || t.includes("curso 3")) return 3;
+    if (t.includes("microbiota") || t.includes("curso 4")) return 4;
+    if (t.includes("ayuno") || t.includes("curso 5")) return 5;
+    if (t.includes("mantenimiento") || t.includes("curso 6")) return 6;
+    if (t.includes("bioquímica") || t.includes("bioquimica") || t.includes("curso 7")) return 7;
+    if (t.includes("psico") || t.includes("curso 8")) return 8;
+    return 1;
+}
+
+function formatUnlockDate(isoDate: string | null): string {
+    if (!isoDate) return "próximamente";
+    const d = new Date(isoDate);
+    if (Number.isNaN(d.getTime())) return "próximamente";
+    return new Intl.DateTimeFormat("es-BO", { dateStyle: "medium" }).format(d);
+}
+
+const NAV_ITEMS: Array<{ key: SkoolTabKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { key: "community", label: "Comunidad", icon: MessageSquare },
+    { key: "courses", label: "Cursos", icon: GraduationCap },
+    { key: "ebooks", label: "eBooks", icon: BookOpen },
+    { key: "calendar", label: "Calendario", icon: Calendar },
+    { key: "members", label: "Miembros", icon: Users },
+];
 
 export function DashboardAcademyTab({
     courses,
@@ -31,354 +128,594 @@ export function DashboardAcademyTab({
     setSelectedCourse,
     setLessonProgress,
     userSubmissions,
-    userQuizAttempts
+    userQuizAttempts,
 }: DashboardAcademyTabProps) {
+    const prefersReducedMotion = useReducedMotion();
+    const [activeSubTab, setActiveSubTab] = useState<SkoolTabKey>("courses");
+    const [isVideoPlaying, setIsVideoPlaying] = useState(false);
+    const [togglingProgress, setTogglingProgress] = useState(false);
+
+    useEffect(() => {
+        setIsVideoPlaying(false);
+    }, [activeLesson?.id]);
+
+    const userPlan = user?.profile?.plan || "FREE";
+    const userRole = user?.role || user?.profile?.role || "USER";
+    const userCreatedAt = user?.createdAt || user?.profile?.createdAt || null;
+    const userId = user?.id || user?.uid || "";
+
+    const totalLessons = courses.reduce((acc, course) => acc + (course.lessons?.length || 0), 0);
+    const completedLessons = Object.values(lessonProgress).filter(Boolean).length;
+    const globalProgress = totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
+
+    const sortedCourses = useMemo(() => {
+        return [...courses].sort((a, b) => {
+            const aOrder = typeof a.sortOrder === "number" ? a.sortOrder : inferCourseLevel(a);
+            const bOrder = typeof b.sortOrder === "number" ? b.sortOrder : inferCourseLevel(b);
+            return aOrder - bOrder;
+        });
+    }, [courses]);
+
+    const sortedLessons = useMemo(() => {
+        if (!selectedCourse?.lessons) return [];
+        return [...selectedCourse.lessons].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    }, [selectedCourse]);
+
+    const groupedModules = useMemo(() => {
+        const groups: Array<{ title: string; lessons: Array<{ lesson: AcademyLesson; globalIndex: number }> }> = [];
+        const map = new Map<string, Array<{ lesson: AcademyLesson; globalIndex: number }>>();
+
+        sortedLessons.forEach((lesson, idx) => {
+            const modTitle = lesson.moduleTitle?.trim() || "Módulo principal";
+            if (!map.has(modTitle)) {
+                const arr: Array<{ lesson: AcademyLesson; globalIndex: number }> = [];
+                map.set(modTitle, arr);
+                groups.push({ title: modTitle, lessons: arr });
+            }
+            map.get(modTitle)?.push({ lesson, globalIndex: idx });
+        });
+        return groups;
+    }, [sortedLessons]);
+
+    const videoInfo = getVideoEmbedUrl(activeLesson?.videoUrl);
+
+    const handleToggleComplete = async () => {
+        if (!activeLesson || togglingProgress) return;
+        const nextCompleted = !Boolean(lessonProgress[activeLesson.id]);
+        setTogglingProgress(true);
+        try {
+            if (userId) {
+                await dbService.toggleLessonProgress(userId, activeLesson.id, nextCompleted);
+            } else if (nextCompleted) {
+                await dbService.markLessonVideoWatched(activeLesson.id);
+            }
+            setLessonProgress((prev) => ({ ...prev, [activeLesson.id]: nextCompleted }));
+            if (nextCompleted) {
+                trackEvent("academy_unit_completed", { unitType: "lesson" });
+            }
+        } finally {
+            setTogglingProgress(false);
+        }
+    };
+
     return (
-        <motion.div key="academy" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-8">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <motion.div
+            key="academy"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="space-y-6"
+        >
+            {/* Header Academia */}
+            <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
                 <div className="space-y-1">
-                    <h2 className="text-3xl font-display font-bold">Academia Nutrity Global</h2>
-                    <p className="text-nutrity-gray-text text-sm">Recursos educativos para comprender hábitos, alimentación y seguimiento metabólico.</p>
+                    <h2 className="font-display text-3xl font-bold text-[#17324d]">
+                        Academia Nutrity Global
+                    </h2>
+                    <p className="text-sm text-[#17324d]/70">
+                        Comunidad, cursos guiados, eBooks y sesiones en vivo para tus hábitos cotidianos.
+                    </p>
                 </div>
-                <div className="flex flex-col items-end gap-2">
-                    <div className="bg-nutrity-accent/10 px-4 py-2 rounded-xl flex items-center gap-3 border border-nutrity-accent/20">
-                        <GraduationCap className="w-5 h-5 text-nutrity-accent" />
-                        <span className="text-[10px] font-bold text-nutrity-accent uppercase tracking-widest">Acompañamiento Educativo</span>
+                <div className="flex items-center gap-3 rounded-xl border border-[#17324d]/10 bg-white px-4 py-2.5 shadow-sm">
+                    <div className="h-2.5 w-28 overflow-hidden rounded-full bg-[#fbf8f1] sm:w-36">
+                        <div
+                            className="h-full bg-[#2f6b5d] transition-all duration-700"
+                            style={{ width: `${globalProgress}%` }}
+                        />
                     </div>
-                    {(() => {
-                        const totalLessons = courses.reduce((acc, course) => acc + (course.lessons?.length || 0), 0);
-                        const completedLessons = Object.values(lessonProgress).filter(Boolean).length;
-                        const globalProgress = totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
-                        return (
-                            <div className="flex items-center gap-3 bg-white border border-nutrity-border px-4 py-2 rounded-xl shadow-sm w-full md:w-auto">
-                                <div className="flex-1 w-full md:w-32 bg-slate-100 rounded-full h-2 overflow-hidden">
-                                    <div className="bg-nutrity-success h-full transition-all duration-1000" style={{ width: `${globalProgress}%` }}></div>
-                                </div>
-                                <span className="text-[10px] font-bold text-nutrity-primary uppercase tracking-widest">{globalProgress}% Global</span>
-                            </div>
-                        );
-                    })()}
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#17324d]">
+                        {globalProgress}% Global
+                    </span>
                 </div>
             </div>
 
-            {!selectedCourse && (
-                <section className="rounded-[2rem] border border-nutrity-border bg-white p-6 md:p-8">
-                    <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-                        <div><p className="text-xs font-black uppercase tracking-[0.2em] text-nutrity-accent">Metodología de aprendizaje</p><h3 className="mt-2 text-2xl font-black text-nutrity-primary">Comprende, practica y registra</h3></div>
-                        <p className="max-w-xl text-sm leading-6 text-nutrity-gray-text">Cada unidad combina una explicación breve, una actividad aplicable y una comprobación de avance. Completa las lecciones en orden para mantener una ruta clara.</p>
+            {/* Navegación tipo Skool */}
+            {!selectedCourse ? (
+                <nav
+                    aria-label="Secciones de la Academia"
+                    className="flex gap-2 overflow-x-auto rounded-2xl border border-[#17324d]/10 bg-white p-1.5 shadow-sm"
+                >
+                    {NAV_ITEMS.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = activeSubTab === item.key;
+                        return (
+                            <button
+                                key={item.key}
+                                type="button"
+                                onClick={() => setActiveSubTab(item.key)}
+                                className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
+                                    isActive
+                                        ? "bg-[#17324d] text-white shadow-sm"
+                                        : "text-[#17324d]/75 hover:bg-[#fbf8f1] hover:text-[#17324d]"
+                                }`}
+                            >
+                                <Icon className="h-4 w-4" />
+                                <span>{item.label}</span>
+                            </button>
+                        );
+                    })}
+                </nav>
+            ) : (
+                <div className="flex items-center justify-between">
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setSelectedCourse(null);
+                            setActiveLesson(null);
+                            setIsVideoPlaying(false);
+                        }}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#17324d]/15 bg-white px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#17324d] transition-colors hover:bg-[#fbf8f1]"
+                    >
+                        <ArrowLeft className="h-4 w-4" />
+                        Volver a Cursos
+                    </button>
+                </div>
+            )}
+
+            {/* Sub-vistas cuando NO hay curso abierto */}
+            {!selectedCourse && activeSubTab === "community" && <AcademyCommunityView />}
+            {!selectedCourse && activeSubTab === "ebooks" && <AcademyEbooksView />}
+            {!selectedCourse && activeSubTab === "calendar" && <AcademyCalendarView />}
+            {!selectedCourse && activeSubTab === "members" && <AcademyMembersView />}
+
+            {/* Classroom: Catálogo de Cursos */}
+            {!selectedCourse && activeSubTab === "courses" && (
+                <section className="space-y-5">
+                    <div>
+                        <p className="text-xs font-black uppercase tracking-[0.2em] text-[#3a6447]">
+                            Classroom
+                        </p>
+                        <h3 className="mt-1 text-2xl font-black text-[#17324d]">Cursos disponibles</h3>
                     </div>
-                    <div className="mt-6 grid gap-4 md:grid-cols-3">
-                        {[
-                            ["1", "Comprende", "Una idea útil, explicada sin promesas clínicas."],
-                            ["2", "Practica", "Una actividad, cuestionario o recurso para aplicarla."],
-                            ["3", "Registra", "Marca el avance y continúa con el siguiente paso."],
-                        ].map(([number, title, description]) => <article key={number} className="rounded-2xl bg-nutrity-bg p-5"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-nutrity-primary text-sm font-black text-white">{number}</span><h4 className="mt-4 font-black">{title}</h4><p className="mt-2 text-sm leading-6 text-nutrity-gray-text">{description}</p></article>)}
+
+                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                        {sortedCourses.map((course) => {
+                            const courseLevel = inferCourseLevel(course);
+                            const hasAccess = canAccessCourseCard(userPlan, userRole, courseLevel);
+                            const requiredLabel = requiredPlanLabelForLevel(courseLevel);
+                            const courseLessons = course.lessons || [];
+                            const completedInCourse = courseLessons.filter(
+                                (l) => Boolean(lessonProgress[l.id])
+                            ).length;
+                            const coursePct =
+                                courseLessons.length > 0
+                                    ? Math.round((completedInCourse / courseLessons.length) * 100)
+                                    : 0;
+
+                            return (
+                                <article
+                                    key={course.id}
+                                    className="flex flex-col overflow-hidden rounded-2xl border border-[#17324d]/10 bg-white shadow-sm transition-all hover:border-[#2f6b5d]/40 hover:shadow-md"
+                                >
+                                    <div className="relative h-48 w-full overflow-hidden bg-[#fbf8f1]">
+                                        <img
+                                            src={
+                                                course.thumbnail
+                                                    ? getDirectImageUrl(course.thumbnail)
+                                                    : "/food-placeholder.svg"
+                                            }
+                                            alt={educationalCopy(course.title)}
+                                            loading="lazy"
+                                            onError={(e) => {
+                                                e.currentTarget.src = "/food-placeholder.svg";
+                                            }}
+                                            className="h-full w-full object-cover"
+                                        />
+                                        <div className="absolute right-3 top-3 flex gap-2">
+                                            <span
+                                                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider shadow-sm ${
+                                                    hasAccess
+                                                        ? "bg-[#2f6b5d] text-white"
+                                                        : "bg-[#17324d]/90 text-[#ffcc00]"
+                                                }`}
+                                            >
+                                                {hasAccess ? (
+                                                    <>Incluido en tu plan</>
+                                                ) : (
+                                                    <>
+                                                        <Lock className="h-3 w-3" />
+                                                        Bloqueado · Requiere {requiredLabel}
+                                                    </>
+                                                )}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-1 flex-col p-6">
+                                        <p className="text-[10px] font-bold uppercase tracking-widest text-[#3a6447]">
+                                            {course.category || "Ruta educativa"}
+                                        </p>
+                                        <h4 className="mt-1 text-xl font-bold text-[#17324d]">
+                                            {educationalCopy(course.title)}
+                                        </h4>
+                                        <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-[#17324d]/75">
+                                            {educationalCopy(course.description)}
+                                        </p>
+
+                                        {/* Progreso del curso */}
+                                        <div className="mt-4 space-y-1.5">
+                                            <div className="flex items-center justify-between text-xs font-semibold text-[#17324d]/70">
+                                                <span>
+                                                    {courseLessons.length} lecciones
+                                                </span>
+                                                <span>{coursePct}% completado</span>
+                                            </div>
+                                            <div className="h-2 w-full overflow-hidden rounded-full bg-[#fbf8f1]">
+                                                <div
+                                                    className="h-full bg-[#2f6b5d] transition-all duration-500"
+                                                    style={{ width: `${coursePct}%` }}
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="mt-auto pt-5">
+                                            {!hasAccess ? (
+                                                <button
+                                                    type="button"
+                                                    disabled
+                                                    className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[#17324d]/15 bg-[#fbf8f1] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#17324d]/50"
+                                                >
+                                                    <Lock className="h-3.5 w-3.5" />
+                                                    Requiere {requiredLabel}
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={async () => {
+                                                        const detailed = (await dbService.getCourseWithLessons(
+                                                            course.id
+                                                        )) as AcademyCourse | null;
+                                                        trackEvent("academy_unit_started", {
+                                                            unitType: "guided",
+                                                        });
+                                                        if (detailed) {
+                                                            setSelectedCourse(detailed);
+                                                            const ordered = [...(detailed.lessons || [])].sort(
+                                                                (a, b) => (a.order ?? 0) - (b.order ?? 0)
+                                                            );
+                                                            if (ordered.length > 0) {
+                                                                setActiveLesson(ordered[0]);
+                                                            }
+                                                        }
+                                                    }}
+                                                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#17324d] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-sm transition-colors hover:bg-[#2f6b5d]"
+                                                >
+                                                    <Play className="h-3.5 w-3.5" />
+                                                    Abrir curso
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                </article>
+                            );
+                        })}
                     </div>
                 </section>
             )}
 
-            {!selectedCourse ? (
-                <section><div className="mb-5"><p className="text-xs font-black uppercase tracking-[0.2em] text-nutrity-accent">Ruta guiada</p><h3 className="mt-1 text-2xl font-black">Unidades disponibles</h3></div><div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {[...courses].sort((a, b) => {
-                        const getCourseNumber = (title: string): number => {
-                            const t = title.toLowerCase();
-                            if (t.includes('método 50') || t.includes('metodo 50') || t.includes('curso 1')) return 1;
-                            if (t.includes('código vitalidad') || t.includes('codigo vitalidad') || t.includes('curso 2')) return 2;
-                            if (t.includes('escudo de fibra') || t.includes('curso 3')) return 3;
-                            if (t.includes('microbiota') || t.includes('curso 4')) return 4;
-                            if (t.includes('ayuno') || t.includes('curso 5')) return 5;
-                            if (t.includes('mantenimiento') || t.includes('curso 6')) return 6;
-                            if (t.includes('bioquímica') || t.includes('bioquimica') || t.includes('curso 7')) return 7;
-                            if (t.includes('psico') || t.includes('curso 8')) return 8;
-                            return 99;
-                        };
-                        return getCourseNumber(a.title) - getCourseNumber(b.title);
-                    }).map((course, index) => {
-                        const isEbook = course.category?.toLowerCase().includes('ebook') || course.category?.toLowerCase().includes('guía');
-                        
-                        // Lógica de Acceso por Plan
-                        let isLocked = false;
-                        let lockMessage = 'Contenido no incluido';
-                        
-                        const getCourseNumberLocal = (title: string): number => {
-                            const t = title.toLowerCase();
-                            if (t.includes('método 50') || t.includes('metodo 50') || t.includes('curso 1')) return 1;
-                            if (t.includes('código vitalidad') || t.includes('codigo vitalidad') || t.includes('curso 2')) return 2;
-                            if (t.includes('escudo de fibra') || t.includes('curso 3')) return 3;
-                            if (t.includes('microbiota') || t.includes('curso 4')) return 4;
-                            if (t.includes('ayuno') || t.includes('curso 5')) return 5;
-                            if (t.includes('mantenimiento') || t.includes('curso 6')) return 6;
-                            if (t.includes('bioquímica') || t.includes('bioquimica') || t.includes('curso 7')) return 7;
-                            if (t.includes('psico') || t.includes('curso 8')) return 8;
-                            return 99;
-                        };
-                        
-                        const plan = (user?.profile?.plan || 'FREE').toUpperCase();
-                        const courseNum = getCourseNumberLocal(course.title);
-                        const accessPlanName = courseNum >= 4 || isEbook ? 'Ruta Nutrity 12 semanas' : 'Nutrity Plus';
-
-                        if (isEbook) {
-                            if (plan === 'FREE' || plan === 'BASIC' || plan === 'BÁSICO' || plan === 'BASICO') {
-                                isLocked = true;
-                                lockMessage = 'Incluido desde Ruta Nutrity 12 semanas';
-                            }
-                        } else {
-                            
-                            if (courseNum === 1) {
-                                // Curso 1 always open, lesson restrictions inside
-                                isLocked = false;
-                            } else if (courseNum === 2 || courseNum === 3) {
-                                // Cursos 2 y 3: incluidos desde Nutrity Plus.
-                                if (plan === 'FREE') {
-                                    isLocked = true;
-                                    lockMessage = 'Incluido desde Nutrity Plus';
-                                }
-                            } else if (courseNum >= 4) {
-                                // Cursos 4 en adelante: incluidos desde Ruta Nutrity 12 semanas.
-                                if (plan === 'FREE' || plan === 'BASIC' || plan === 'BÁSICO' || plan === 'BASICO') {
-                                    isLocked = true;
-                                    lockMessage = 'Incluido desde Ruta Nutrity 12 semanas';
-                                }
-                            }
-                        }
-                        return (
-                        <div key={course.id} className="nutrity-card overflow-hidden group hover:border-nutrity-accent transition-all flex flex-col">
-                            <div className="h-48 overflow-hidden relative">
-                                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#17324d] via-[#244b63] to-[#2f6b5d] text-white">
-                                    <div className="max-w-[80%] text-center"><BookOpen className="mx-auto h-10 w-10 text-[#e6d3a8]" /><p className="mt-3 text-xs font-black uppercase tracking-[0.2em]">Unidad educativa Nutrity</p></div>
-                                </div>
-                                <div className="absolute top-4 right-4 flex gap-2">
-                                    {course.price > 0 && (isLocked || (courseNum === 1 && plan === 'FREE')) && (
-                                        <div className="bg-amber-500 text-white px-3 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest flex items-center gap-1.5 shadow-lg">
-                                            <Shield className="w-3 h-3" /> {courseNum === 1 && plan === 'FREE' ? 'Muestra gratuita' : 'Contenido del plan'}
-                                        </div>
+            {/* Vista interna de Curso + Lección */}
+            {selectedCourse && (
+                <div className="grid gap-8 lg:grid-cols-3">
+                    {/* Columna principal de la lección */}
+                    <div className="space-y-6 lg:col-span-2">
+                        {/* Reproductor diferido */}
+                        <div className="relative aspect-video overflow-hidden rounded-3xl bg-[#17324d] shadow-xl">
+                            {activeLesson && videoInfo.embedUrl && isVideoPlaying ? (
+                                videoInfo.type === "direct" ? (
+                                    <video
+                                        src={videoInfo.embedUrl}
+                                        controls
+                                        autoPlay
+                                        className="h-full w-full object-contain"
+                                    />
+                                ) : (
+                                    <iframe
+                                        src={videoInfo.embedUrl}
+                                        title={activeLesson.title || "Video de la lección"}
+                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                        allowFullScreen
+                                        className="h-full w-full border-0"
+                                    />
+                                )
+                            ) : (
+                                <div className="relative flex h-full w-full flex-col items-center justify-center p-6 text-center text-white">
+                                    {selectedCourse.thumbnail && (
+                                        <img
+                                            src={getDirectImageUrl(selectedCourse.thumbnail)}
+                                            alt={educationalCopy(selectedCourse.title)}
+                                            loading="lazy"
+                                            onError={(e) => {
+                                                e.currentTarget.src = "/food-placeholder.svg";
+                                            }}
+                                            className="absolute inset-0 h-full w-full object-cover opacity-25"
+                                        />
                                     )}
-                                    <div className="bg-white/90 backdrop-blur-md px-3 py-1 rounded-lg text-[10px] font-bold text-nutrity-accent uppercase tracking-widest flex items-center gap-1.5">
-                                        {isEbook ? <BookOpen className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                                        {course.category}
-                                    </div>
-                                </div>
-                                {course.price > 0 && (isLocked || (courseNum === 1 && plan === 'FREE')) && (
-                                    <div className="absolute inset-0 bg-nutrity-primary/40 backdrop-blur-[2px] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                                        <Shield className="w-12 h-12 text-white opacity-50" />
-                                    </div>
-                                )}
-                            </div>
-                            <div className="p-8 flex-1 flex flex-col">
-                                <h3 className="text-2xl font-bold mb-3">{educationalCopy(course.title)}</h3>
-                                <p className="text-sm text-nutrity-gray-text mb-8 leading-relaxed font-medium line-clamp-2">{educationalCopy(course.description)}</p>
-                                <div className="mt-auto pt-6 border-t border-nutrity-border flex items-center justify-between">
-                                    <div className="flex flex-col">
-                                        <div className="flex items-center gap-2 mb-1">
-                                            {isEbook ? (
-                                                <BookOpen className="w-3 h-3 text-nutrity-accent" />
-                                            ) : (
-                                                <Play className="w-3 h-3 text-nutrity-accent" />
-                                            )}
-                                            <span className="text-[10px] font-bold text-nutrity-gray-text uppercase tracking-widest">
-                                                {isEbook ? 'Guía Descargable' : `${course.lessons?.length || 6} Lecciones`}
-                                            </span>
-                                        </div>
-                                        <span className="text-xs font-bold text-nutrity-primary">{courseNum === 1 && plan === 'FREE' ? `Contenido completo en ${accessPlanName}` : `Incluido en ${accessPlanName}`}</span>
-                                    </div>
-                                    <div className="flex gap-2">
-                                        {isLocked ? (
-                                            <button
-                                                disabled
-                                                title={lockMessage}
-                                                className="px-4 py-2.5 bg-slate-100 text-slate-400 text-[9px] font-bold uppercase tracking-widest rounded-xl shadow-sm flex-1 text-center flex items-center justify-center gap-2 cursor-not-allowed border border-slate-200"
-                                            >
-                                                <Lock className="w-3 h-3" /> {lockMessage}
-                                            </button>
-                                        ) : (
+                                    <div className="relative z-10 max-w-md space-y-4">
+                                        <p className="text-[11px] font-bold uppercase tracking-widest text-[#ffcc00]">
+                                            {activeLesson?.moduleTitle?.trim() || "Módulo principal"}
+                                        </p>
+                                        <h3 className="text-xl font-bold sm:text-2xl">
+                                            {activeLesson
+                                                ? educationalCopy(activeLesson.title)
+                                                : educationalCopy(selectedCourse.title)}
+                                        </h3>
+                                        {videoInfo.embedUrl ? (
                                             <button
                                                 type="button"
-                                                onClick={async () => {
-                                                    const detailed = await dbService.getCourseWithLessons(course.id);
-                                                    trackEvent("academy_unit_started", { unitType: isEbook ? "library" : "guided" });
-                                                    setSelectedCourse(detailed);
-                                                    if (detailed?.lessons && detailed.lessons?.length > 0) {
-                                                        setActiveLesson(detailed.lessons.sort((a: any, b: any) => a.order - b.order)[0]);
-                                                    }
-                                                }}
-                                                className="px-4 py-2.5 bg-nutrity-primary text-white text-[9px] font-bold uppercase tracking-widest rounded-xl shadow-lg shadow-nutrity-primary/10 hover:bg-nutrity-accent transition-all flex-1 text-center"
+                                                onClick={() => setIsVideoPlaying(true)}
+                                                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#ffcc00] px-6 py-3 text-xs font-black uppercase tracking-widest text-[#17324d] shadow-lg transition-transform hover:scale-[1.02]"
                                             >
-                                                {isEbook ? 'Abrir recurso' : (courseNum === 1 && plan === 'FREE' && course.price > 0 ? 'Ver muestra' : 'Abrir unidad')}
+                                                <Play className="h-4 w-4 fill-current" />
+                                                Reproducir video
                                             </button>
+                                        ) : (
+                                            <p className="text-xs text-white/75">
+                                                Esta lección se enfoca en lectura práctica y actividades.
+                                            </p>
                                         )}
                                     </div>
                                 </div>
-                            </div>
+                            )}
                         </div>
-                    )})}
-                </div></section>
-            ) : (
-                <div className="space-y-8">
-                    <button onClick={() => { setSelectedCourse(null); setActiveLesson(null); }} className="flex items-center gap-2 text-nutrity-accent font-bold text-xs uppercase tracking-widest hover:underline mb-4">
-                        <ArrowLeft className="w-4 h-4" /> Volver al Catálogo
-                    </button>
-                    <div className="grid lg:grid-cols-3 gap-8">
-                        <div className="lg:col-span-2 space-y-6">
-                            <div className="aspect-video bg-black rounded-3xl overflow-hidden shadow-2xl relative group">
-                                {activeLesson?.videoUrl ? (
-                                    <iframe 
-                                        src={activeLesson.videoUrl.includes('youtube.com/watch') 
-                                            ? activeLesson.videoUrl.replace('watch?v=', 'embed/') 
-                                            : activeLesson.videoUrl.includes('youtu.be') 
-                                                ? activeLesson.videoUrl.replace('youtu.be/', 'youtube.com/embed/') 
-                                                : activeLesson.videoUrl}
-                                        title={activeLesson?.title || "Video Player"}
-                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                        allowFullScreen
-                                        className="w-full h-full border-0"
-                                    />
-                                ) : (
-                                    <>
-                                        <div className="absolute inset-0 bg-gradient-to-br from-[#17324d] via-[#244b63] to-[#2f6b5d]" />
-                                        <div className="absolute inset-0 flex items-center justify-center">
-                                            <Play className="w-20 h-20 text-white/20" />
-                                            <div className="absolute bottom-8 left-8 right-8 text-white">
-                                                <p className="text-[10px] font-bold uppercase tracking-widest text-nutrity-accent mb-2">Selecciona una lección</p>
-                                                <h3 className="text-2xl font-bold">{educationalCopy(selectedCourse.title)}</h3>
-                                            </div>
-                                        </div>
-                                    </>
-                                )}
-                            </div>
-                            <div className="space-y-4">
-                                <h3 className="text-xl font-bold">{activeLesson ? educationalCopy(activeLesson.title) : "Acerca de esta lección"}</h3>
-                                <p className="text-sm text-nutrity-gray-text leading-relaxed font-medium">
-                                    {educationalCopy(activeLesson?.description ? activeLesson.description : selectedCourse.description)}
-                                </p>
-                                {activeLesson?.videoInstructions && (
-                                    <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 mt-4">
-                                        <h4 className="text-xs font-bold uppercase tracking-widest text-nutrity-accent mb-2 flex items-center gap-2"><Play className="w-3 h-3" /> Instrucciones del Video</h4>
-                                        <p className="text-sm text-nutrity-gray-text">{educationalCopy(activeLesson.videoInstructions)}</p>
-                                    </div>
-                                )}
-                                {(activeLesson && !activeLesson.quiz && !activeLesson.assignment && !lessonProgress[activeLesson.id]) && (
-                                    <button 
-                                        onClick={async () => {
-                                            await dbService.markLessonVideoWatched(activeLesson.id);
-                                            setLessonProgress(prev => ({ ...prev, [activeLesson.id]: true }));
-                                            trackEvent("academy_unit_completed", { unitType: "lesson" });
-                                        }}
-                                        className="mt-4 bg-nutrity-success text-white px-6 py-3 rounded-xl font-bold text-xs uppercase tracking-widest shadow-lg shadow-nutrity-success/20 hover:bg-green-600 transition-all flex items-center gap-2"
+
+                        {/* Información y botón Marcar como completada */}
+                        <div className="space-y-4 rounded-2xl border border-[#17324d]/10 bg-white p-6 shadow-sm">
+                            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                                <div className="space-y-1">
+                                    <h3 className="text-xl font-bold text-[#17324d]">
+                                        {activeLesson
+                                            ? educationalCopy(activeLesson.title)
+                                            : educationalCopy(selectedCourse.title)}
+                                    </h3>
+                                    <p className="text-sm leading-relaxed text-[#17324d]/75">
+                                        {educationalCopy(
+                                            activeLesson?.description || selectedCourse.description
+                                        )}
+                                    </p>
+                                </div>
+
+                                {activeLesson && (
+                                    <button
+                                        type="button"
+                                        disabled={togglingProgress}
+                                        onClick={handleToggleComplete}
+                                        className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold uppercase tracking-wider transition-colors ${
+                                            lessonProgress[activeLesson.id]
+                                                ? "bg-[#3a6447] text-white"
+                                                : "bg-[#2f6b5d] text-white hover:bg-[#3a6447]"
+                                        } disabled:opacity-50`}
                                     >
-                                        <CheckCircle2 className="w-4 h-4" /> Marcar como Completada
+                                        <CheckCircle2 className="h-4 w-4" />
+                                        {lessonProgress[activeLesson.id]
+                                            ? "Completada"
+                                            : "Marcar como completada"}
                                     </button>
                                 )}
                             </div>
 
-                            {(activeLesson?.presentationUrl || activeLesson?.pdfUrl) && (
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
-                                    {activeLesson?.presentationUrl && (
-                                        <div className="bg-white border border-nutrity-border p-5 rounded-2xl flex flex-col items-start gap-3 shadow-sm hover:border-blue-200 transition-colors">
-                                            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-500 flex items-center justify-center shrink-0">
-                                                <BookOpen className="w-5 h-5" />
-                                            </div>
-                                            <div className="flex-1">
-                                                <h4 className="font-bold text-sm text-nutrity-primary">Presentación de la Lección</h4>
-                                                {activeLesson.presentationInstructions && <p className="text-xs text-nutrity-gray-text mt-1.5 leading-relaxed">{educationalCopy(activeLesson.presentationInstructions)}</p>}
-                                            </div>
-                                            <a href={`/api/academic/download?lessonId=${activeLesson.id}&type=presentation`} target="_blank" rel="noopener noreferrer" className="mt-2 px-4 py-2.5 text-xs font-bold bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-100 transition-colors w-full text-center flex items-center justify-center gap-2 uppercase tracking-widest">
-                                                <ArrowUpRight className="w-3.5 h-3.5" /> Ver Presentación
-                                            </a>
-                                        </div>
-                                    )}
-                                    {activeLesson?.pdfUrl && (
-                                        <div className="bg-white border border-nutrity-border p-5 rounded-2xl flex flex-col items-start gap-3 shadow-sm hover:border-rose-200 transition-colors">
-                                            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-500 flex items-center justify-center shrink-0">
-                                                <FileText className="w-5 h-5" />
-                                            </div>
-                                            <div className="flex-1">
-                                                <h4 className="font-bold text-sm text-nutrity-primary">Recurso PDF Adicional</h4>
-                                                {activeLesson.pdfInstructions && <p className="text-xs text-nutrity-gray-text mt-1.5 leading-relaxed">{educationalCopy(activeLesson.pdfInstructions)}</p>}
-                                            </div>
-                                            <a href={`/api/academic/download?lessonId=${activeLesson.id}&type=pdf`} target="_blank" rel="noopener noreferrer" className="mt-2 px-4 py-2.5 text-xs font-bold bg-rose-50 text-rose-600 rounded-xl hover:bg-rose-100 transition-colors w-full text-center flex items-center justify-center gap-2 uppercase tracking-widest">
-                                                <Download className="w-3.5 h-3.5" /> Descargar PDF
-                                            </a>
-                                        </div>
-                                    )}
+                            {activeLesson?.videoInstructions && (
+                                <div className="rounded-xl border border-[#17324d]/10 bg-[#fbf8f1] p-4">
+                                    <h4 className="mb-1 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#3a6447]">
+                                        <Play className="h-3.5 w-3.5" />
+                                        Indicaciones del video
+                                    </h4>
+                                    <p className="text-sm text-[#17324d]/80">
+                                        {educationalCopy(activeLesson.videoInstructions)}
+                                    </p>
                                 </div>
                             )}
-                            
-                            {activeLesson?.assignment && (
-                                <LessonAssignment lessonId={activeLesson.id} assignment={activeLesson.assignment} userId={user?.id || user?.uid} existingSubmission={userSubmissions.find(s => s.assignmentId === activeLesson.assignment.id)} />
-                            )}
-                            
-                            {activeLesson?.quiz && (
-                                <LessonQuiz lessonId={activeLesson.id} quiz={activeLesson.quiz} userId={user?.id || user?.uid} existingAttempts={userQuizAttempts.filter(a => a.quizId === activeLesson.quiz.id)} />
-                            )}
                         </div>
-                        <div className="space-y-6">
-                            <h3 className="font-display font-bold text-lg">Currículo del Curso</h3>
-                            <div className="space-y-3">
-                                {(() => {
-                                    const sortedLessons = (selectedCourse.lessons || []).sort((a: any, b: any) => a.order - b.order);
-                                    return sortedLessons.map((lesson: any, idx: number) => {
-                                        const getCourseNumberLocal = (title: string): number => {
-                                            const t = title.toLowerCase();
-                                            if (t.includes('método 50') || t.includes('metodo 50') || t.includes('curso 1')) return 1;
-                                            if (t.includes('código vitalidad') || t.includes('codigo vitalidad') || t.includes('curso 2')) return 2;
-                                            if (t.includes('escudo de fibra') || t.includes('curso 3')) return 3;
-                                            if (t.includes('microbiota') || t.includes('curso 4')) return 4;
-                                            if (t.includes('ayuno') || t.includes('curso 5')) return 5;
-                                            if (t.includes('mantenimiento') || t.includes('curso 6')) return 6;
-                                            if (t.includes('bioquímica') || t.includes('bioquimica') || t.includes('curso 7')) return 7;
-                                            if (t.includes('psico') || t.includes('curso 8')) return 8;
-                                            return 99;
-                                        };
-                                        const plan = (user?.profile?.plan || 'FREE').toUpperCase();
-                                        const courseNum = getCourseNumberLocal(selectedCourse.title);
-                                        
-                                        // Lógica de plan
-                                        const isPlanLocked = (courseNum === 1 && plan === 'FREE' && idx >= 2) || 
-                                                            ((courseNum === 2 || courseNum === 3) && plan === 'FREE') || 
-                                                            (courseNum >= 4 && (plan === 'FREE' || plan === 'BASIC' || plan === 'BÁSICO' || plan === 'BASICO'));
-                                        
-                                        // Bloqueo secuencial
-                                        const isSequentialLocked = idx > 0 && !lessonProgress[sortedLessons[idx - 1].id];
-                                        
-                                        const isLessonLocked = isPlanLocked || isSequentialLocked;
-                                        const lockMessage = isPlanLocked ? "Requiere actualizar plan" : "Completa la lección anterior";
 
-                                        return (
-                                        <div key={lesson.id}
-                                            onClick={async () => {
-                                                if (isLessonLocked) {
-                                                    alert(`Esta lección está bloqueada: ${lockMessage}`);
-                                                    return;
-                                                }
-                                                setActiveLesson(lesson);
-                                            }}
-                                            className={`p-4 rounded-2xl border transition-all ${isLessonLocked ? 'opacity-60 bg-slate-50 cursor-not-allowed border-slate-200 hover:border-slate-300' : 'cursor-pointer ' + (activeLesson?.id === lesson.id ? 'ring-2 ring-nutrity-accent shadow-md' : '')} ${lessonProgress[lesson.id] && !isLessonLocked ? 'bg-nutrity-success/5 border-nutrity-success/30 opacity-70' : (!isLessonLocked ? 'bg-white border-nutrity-border hover:border-nutrity-accent/30' : '')}`}>
-                                        <div className="flex gap-4">
-                                            <div className={`w-8 h-8 rounded-lg shrink-0 flex items-center justify-center font-bold text-xs ${lessonProgress[lesson.id] && !isLessonLocked ? 'bg-nutrity-success text-white' : (activeLesson?.id === lesson.id && !isLessonLocked ? 'bg-nutrity-accent text-white' : 'bg-nutrity-bg text-nutrity-gray-text')}`}>
-                                                {isLessonLocked ? <Lock className="w-4 h-4 opacity-50" /> : (lessonProgress[lesson.id] ? <CheckCircle2 className="w-4 h-4" /> : lesson.order)}
-                                            </div>
-                                            <div>
-                                                <h4 className={`text-sm font-bold leading-snug ${lessonProgress[lesson.id] && !isLessonLocked ? 'text-nutrity-gray-text line-through' : (activeLesson?.id === lesson.id && !isLessonLocked ? 'text-nutrity-primary' : 'text-nutrity-gray-text')}`}>{educationalCopy(lesson.title)}</h4>
-                                                <div className="flex items-center gap-3 mt-2">
-                                                    <span className="text-[9px] font-bold text-nutrity-gray-text uppercase tracking-widest">{lesson.duration || '15:00 min'}</span>
-                                                    {isLessonLocked ? (
-                                                        <span className="text-[9px] font-bold text-amber-500 uppercase tracking-widest bg-amber-500/10 px-2 py-0.5 rounded-full flex items-center gap-1"><Lock className="w-2 h-2"/> PRO</span>
-                                                    ) : lesson.isFree ? (
-                                                        <span className="text-[9px] font-bold text-nutrity-success uppercase tracking-widest bg-nutrity-success/10 px-2 py-0.5 rounded-full">Gratis</span>
-                                                    ) : (
-                                                        <Shield className="w-3 h-3 text-nutrity-accent opacity-30" />
-                                                    )}
-                                                    {lessonProgress[lesson.id] && !isLessonLocked && <span className="text-[9px] font-bold text-nutrity-success uppercase tracking-widest">Completado</span>}
-                                                </div>
-                                            </div>
+                        {/* Descargas seguras */}
+                        {(activeLesson?.presentationUrl || activeLesson?.pdfUrl) && (
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                                {activeLesson.presentationUrl && (
+                                    <div className="flex flex-col items-start gap-3 rounded-2xl border border-[#17324d]/10 bg-white p-5 shadow-sm">
+                                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2f6fed]/10 text-[#2f6fed]">
+                                            <BookOpen className="h-5 w-5" />
                                         </div>
+                                        <div className="flex-1">
+                                            <h4 className="text-sm font-bold text-[#17324d]">
+                                                Presentación de la lección
+                                            </h4>
+                                            {activeLesson.presentationInstructions && (
+                                                <p className="mt-1 text-xs leading-relaxed text-[#17324d]/70">
+                                                    {educationalCopy(activeLesson.presentationInstructions)}
+                                                </p>
+                                            )}
+                                        </div>
+                                        <a
+                                            href={`/api/academic/download?lessonId=${activeLesson.id}&type=presentation`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#2f6fed]/10 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#2f6fed] transition-colors hover:bg-[#2f6fed]/20"
+                                        >
+                                            <ArrowUpRight className="h-4 w-4" />
+                                            Ver presentación
+                                        </a>
                                     </div>
-                                );
-                                });
-                                })()}
+                                )}
+
+                                {activeLesson.pdfUrl && (
+                                    <div className="flex flex-col items-start gap-3 rounded-2xl border border-[#17324d]/10 bg-white p-5 shadow-sm">
+                                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2f6b5d]/10 text-[#2f6b5d]">
+                                            <FileText className="h-5 w-5" />
+                                        </div>
+                                        <div className="flex-1">
+                                            <h4 className="text-sm font-bold text-[#17324d]">
+                                                Recurso PDF adicional
+                                            </h4>
+                                            {activeLesson.pdfInstructions && (
+                                                <p className="mt-1 text-xs leading-relaxed text-[#17324d]/70">
+                                                    {educationalCopy(activeLesson.pdfInstructions)}
+                                                </p>
+                                            )}
+                                        </div>
+                                        <a
+                                            href={`/api/academic/download?lessonId=${activeLesson.id}&type=pdf`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#2f6b5d]/10 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#2f6b5d] transition-colors hover:bg-[#2f6b5d]/20"
+                                        >
+                                            <Download className="h-4 w-4" />
+                                            Descargar PDF
+                                        </a>
+                                    </div>
+                                )}
                             </div>
-                        </div>
+                        )}
+
+                        {activeLesson?.assignment && (
+                            <LessonAssignment
+                                lessonId={activeLesson.id}
+                                assignment={activeLesson.assignment}
+                                userId={userId}
+                                existingSubmission={userSubmissions.find(
+                                    (s) => s.assignmentId === activeLesson.assignment?.title || s.assignmentId === activeLesson.id
+                                ) as never}
+                            />
+                        )}
+
+                        {activeLesson?.quiz && (
+                            <LessonQuiz
+                                lessonId={activeLesson.id}
+                                quiz={activeLesson.quiz}
+                                userId={userId}
+                                existingAttempts={userQuizAttempts as never}
+                            />
+                        )}
                     </div>
+
+                    {/* Columna derecha: Módulos y Lecciones */}
+                    <aside className="space-y-5">
+                        <h3 className="font-display text-lg font-bold text-[#17324d]">
+                            Contenido del curso
+                        </h3>
+
+                        <div className="space-y-5">
+                            {groupedModules.map((mod) => (
+                                <div key={mod.title} className="space-y-2.5">
+                                    <h4 className="text-xs font-black uppercase tracking-widest text-[#3a6447]">
+                                        {mod.title}
+                                    </h4>
+                                    <div className="space-y-2.5">
+                                        {mod.lessons.map(({ lesson, globalIndex }) => {
+                                            const courseLevel = inferCourseLevel(selectedCourse);
+                                            const planAllowed = canAccessCourseByPlan(
+                                                userPlan,
+                                                userRole,
+                                                courseLevel,
+                                                globalIndex,
+                                                lesson.isFree
+                                            );
+                                            const dripStatus = isLessonDripUnlocked(
+                                                lesson.dripDays ?? 0,
+                                                userCreatedAt,
+                                                userRole
+                                            );
+                                            const isCompleted = Boolean(lessonProgress[lesson.id]);
+                                            const isActive = activeLesson?.id === lesson.id;
+                                            const isLocked = !planAllowed || !dripStatus.unlocked;
+
+                                            return (
+                                                <button
+                                                    key={lesson.id}
+                                                    type="button"
+                                                    disabled={isLocked}
+                                                    onClick={() => {
+                                                        if (!isLocked) {
+                                                            setActiveLesson(lesson);
+                                                        }
+                                                    }}
+                                                    className={`flex min-h-[44px] w-full items-start gap-3 rounded-2xl border p-4 text-left transition-all ${
+                                                        isLocked
+                                                            ? "cursor-not-allowed border-[#17324d]/10 bg-[#fbf8f1] opacity-65"
+                                                            : isActive
+                                                              ? "border-[#2f6b5d] bg-white ring-2 ring-[#2f6b5d]/25"
+                                                              : isCompleted
+                                                                ? "border-[#3a6447]/30 bg-[#3a6447]/5 hover:border-[#3a6447]"
+                                                                : "border-[#17324d]/10 bg-white hover:border-[#2f6b5d]/40"
+                                                    }`}
+                                                >
+                                                    <span
+                                                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                                                            isLocked
+                                                                ? "bg-[#17324d]/10 text-[#17324d]/50"
+                                                                : isCompleted
+                                                                  ? "bg-[#3a6447] text-white"
+                                                                  : isActive
+                                                                    ? "bg-[#17324d] text-white"
+                                                                    : "bg-[#fbf8f1] text-[#17324d]"
+                                                        }`}
+                                                    >
+                                                        {isLocked ? (
+                                                            <Lock className="h-4 w-4" />
+                                                        ) : isCompleted ? (
+                                                            <CheckCircle2 className="h-4 w-4" />
+                                                        ) : (
+                                                            globalIndex + 1
+                                                        )}
+                                                    </span>
+
+                                                    <div className="min-w-0 flex-1">
+                                                        <p
+                                                            className={`text-sm font-bold leading-snug ${
+                                                                isCompleted && !isLocked
+                                                                    ? "text-[#17324d]/70 line-through"
+                                                                    : "text-[#17324d]"
+                                                            }`}
+                                                        >
+                                                            {educationalCopy(lesson.title)}
+                                                        </p>
+                                                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider">
+                                                            <span className="text-[#17324d]/55">
+                                                                {lesson.duration || "15 min"}
+                                                            </span>
+                                                            {!planAllowed && (
+                                                                <span className="rounded-md bg-[#ffcc00]/30 px-2 py-0.5 text-[#17324d]">
+                                                                    Plan {requiredPlanLabelForLevel(courseLevel)}
+                                                                </span>
+                                                            )}
+                                                            {planAllowed && !dripStatus.unlocked && (
+                                                                <span className="inline-flex items-center gap-1 rounded-md bg-[#17324d]/10 px-2 py-0.5 text-[#17324d]">
+                                                                    <Clock className="h-3 w-3" />
+                                                                    Disponible {formatUnlockDate(dripStatus.unlockDate)}
+                                                                </span>
+                                                            )}
+                                                            {!isLocked && lesson.isFree && (
+                                                                <span className="rounded-md bg-[#3a6447]/15 px-2 py-0.5 text-[#3a6447]">
+                                                                    Gratis
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </aside>
                 </div>
             )}
         </motion.div>
