@@ -66,13 +66,13 @@ export default async function TermsPage() {
               ))}
             </ul>
             <p className="mt-3">
-              Los cobros recurrentes se procesan mediante Stripe; los impuestos aplicables se muestran antes de confirmar. Un pago solo habilita las funciones descritas para el plan adquirido.
+              Los pagos de planes y guías digitales se procesan de forma segura mediante PayPal en USD; los impuestos aplicables se muestran antes de confirmar. Un pago solo habilita las funciones descritas para el plan o eBook adquirido.
             </p>
           </section>
           <section>
             <h2 className="text-xl font-bold text-[#17324d]">Renovación y cancelación</h2>
             <p className="mt-2">
-              Los planes pagados se renuevan según su periodicidad hasta su cancelación. Puedes cancelar desde el portal de facturación y conservar el acceso hasta el final del periodo ya pagado, salvo fraude, abuso o exigencia legal. Las promociones gratuitas sin tarjeta no generan cobros automáticos al finalizar.
+              Los planes pagados habilitan el acceso durante el periodo indicado. Si cuentas con una suscripción recurrente activa en PayPal, puedes cancelarla desde tu cuenta de PayPal o solicitando asistencia a admin@nutrity.global y conservarás el acceso hasta el final del periodo ya pagado, salvo fraude, abuso o exigencia legal. Las promociones gratuitas sin tarjeta no generan cobros automáticos al finalizar.
             </p>
           </section>
           <section>

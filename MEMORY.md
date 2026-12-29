@@ -335,3 +335,30 @@ Para garantizar cero "Schema Drift" y asegurar que el frontend procese correctam
   - CTA final (`20`): `aspect-[16/9]` `object-cover` llenando el marco oscuro.
 - **Toggle:** Etiquetado explícitamente como **`Hero claro` / `Hero oscuro`** (mantiene la alternancia claro/oscuro por actos de la home).
 - **Banner `AnalyticsConsent`:** Compactado en móvil (`bottom-3`, `safe-area-inset-bottom`, botones `min-h-[38px]`) para no tapar píldoras ni CTA del hero.
+
+---
+
+## Fase 18 — Auditoría E2E (03) y Remediación (03B) (Rama `feat/p0-2b-home-propuesta-3`, sin merge)
+- **Estado actual:** **NO APTO aún para merge a `main`** (pendiente de datos de eBooks, Stripe TEST en Vercel Preview y capturas visuales).
+- **Resueltos y verificados:**
+  - **Migración SQL aplicada en Supabase:** `PlanConfig` (4 planes), `PlanAuditLog`, `AcademySettings`, `CommunityPost/Comment/Like`, `Ebook`, `EbookPurchase`, `AcademyEvent`.
+  - **Ciclo QA desechable (`7/7` DB):** alta con promo `BASIC` (`planSource: 'PROMO'`, 3 meses sin tarjeta), registro de hábito, vencimiento simulado con degradación atómica a `FREE` sin pérdida de datos, CRUD + moderación en Comunidad, `PlanAuditLog` y limpieza total del usuario QA.
+  - **Bucket `academy-assets`:** creado en Supabase Storage (privado, 10 MB max, MIME permitidos) y validado con subida/borrado real (`UPLOAD_TEST: OK`).
+  - **Cursos (`level` y `sortOrder` 1..6 + sanitización):** actualizados los 6 cursos con `level` y `sortOrder` reales (`1..6`), validada la matriz de gating por plan y sanitizados los títulos de Cursos 1, 2, 3, 6 y 3 lecciones del Curso 2 (`FINAL_UNSAFE_COUNT: 0`).
+- **Pendientes bloqueantes antes de `APTO` y merge a `main`:**
+  1. Carga de 1 eBook gratuito y 1 eBook pago de prueba en Admin (esperando datos del usuario).
+  2. Variables Stripe TEST en Vercel Preview (`NEXT_PUBLIC_APP_URL`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`) + `gatewayPriceId` en Admin → Planes y prueba de compra/upgrade/cancelación.
+  3. Capturas `360/390/430/768/1440` px (claro y oscuro) y prueba independiente de usuario nuevo antes de aprobar el merge.
+
+---
+
+## Fase 19 — Pasarela Oficial PayPal + eBooks Privados (Instrucción 03D, rama `feat/p0-2b-home-propuesta-3`, sin merge)
+- **Pasarela oficial:** **PayPal (`CAPTURE`, pago por periodo/único)**; Stripe retirado del flujo público (`PricingTable.tsx`, `AcademyEbooksView.tsx`, `clinic-signup/page.tsx`, `terms/page.tsx`, `privacy/page.tsx`). Recurrencia automática queda sujeta a validación Live Bolivia.
+- **2 eBooks cargados en bucket privado `academy-assets/ebooks/` (no enlaces Drive públicos):**
+  1. `ebook-metodo-50-25-25`: *Método 50-25-25 — Guía Práctica de Menús Conscientes* (`USD 9.90`).
+  2. `ebook-escudo-de-fibra`: *El Escudo de Fibra — Orden Práctico de los Alimentos* (`USD 9.90`).
+- **Seguridad y streaming:**
+  - Portadas servidas vía `/api/academic/ebook-cover` (Supabase REST + Storage privado).
+  - Descargas protegidas vía `/api/academic/ebook-download` con token HMAC temporal (5 min) y validación de sesión + `EbookPurchase`.
+  - Webhook `/api/webhooks/paypal` actualizado con soporte para `ebook:<userId>:<ebookId>` y planes, verificación de firma, monto e idempotencia.
+- **Pendiente operativo del dueño:** definir `PAYPAL_WEBHOOK_ID` en Vercel Preview y `.env.local` antes del merge final.

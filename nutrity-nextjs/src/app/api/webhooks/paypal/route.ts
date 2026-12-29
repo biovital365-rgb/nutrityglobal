@@ -11,6 +11,7 @@ type PayPalWebhook = {
   id?: string;
   event_type?: string;
   resource?: {
+    id?: string;
     custom_id?: string;
     amount?: { currency_code?: string; value?: string };
   };
@@ -44,13 +45,13 @@ async function verifySignature(req: Request, event: PayPalWebhook) {
     cache: 'no-store',
   });
   if (!response.ok) return false;
-  const result = await response.json() as { verification_status?: string };
+  const result = (await response.json()) as { verification_status?: string };
   return result.verification_status === 'SUCCESS';
 }
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json() as PayPalWebhook;
+    const body = (await req.json()) as PayPalWebhook;
     if (!(await verifySignature(req, body))) {
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
     }
@@ -62,15 +63,56 @@ export async function POST(req: Request) {
     const parsed = body.resource?.custom_id ? parsePayPalCustomId(body.resource.custom_id) : null;
     if (!parsed) return NextResponse.json({ error: 'Invalid custom id' }, { status: 400 });
 
+    const amount = body.resource?.amount;
+    const paidValue = amount?.value !== undefined ? Number(amount.value) : Number.NaN;
+    const paidCents = Number.isFinite(paidValue) ? Math.round(paidValue * 100) : -1;
+    const captureRef = `paypal:${body.resource?.id || body.id || 'webhook'}`;
+
+    if (parsed.kind === 'ebook') {
+      const [user, ebook] = await Promise.all([
+        prisma.user.findUnique({ where: { id: parsed.userId }, select: { id: true } }),
+        prisma.ebook.findUnique({ where: { id: parsed.ebookId } }),
+      ]);
+      if (!user || !ebook) {
+        return NextResponse.json({ error: 'Unknown user or ebook' }, { status: 404 });
+      }
+      const expectedCurrency = (ebook.currency || 'USD').toUpperCase();
+      if ((amount?.currency_code || '').toUpperCase() !== expectedCurrency || paidCents !== ebook.priceCents) {
+        return NextResponse.json({ error: 'Invalid amount' }, { status: 400 });
+      }
+
+      await prisma.ebookPurchase.upsert({
+        where: { userId_ebookId: { userId: user.id, ebookId: ebook.id } },
+        update: {
+          amountCents: ebook.priceCents,
+          currency: expectedCurrency,
+          stripeSessionId: captureRef,
+          status: 'PAID',
+        },
+        create: {
+          userId: user.id,
+          ebookId: ebook.id,
+          amountCents: ebook.priceCents,
+          currency: expectedCurrency,
+          stripeSessionId: captureRef,
+          status: 'PAID',
+        },
+      });
+      return NextResponse.json({ received: true });
+    }
+
+    // Plan capture
     const expected = PAYPAL_PLANS[parsed.plan];
-    let expectedAmount = expected.amount;
+    let expectedCents = Math.round(Number(expected.amount) * 100);
+    let expectedCurrency = 'USD';
     try {
       const dbPlan = await prisma.planConfig.findUnique({
         where: { planKey: expected.dbPlan },
         select: { priceCents: true, currency: true },
       });
-      if (dbPlan && dbPlan.currency === 'USD' && dbPlan.priceCents > 0) {
-        expectedAmount = (dbPlan.priceCents / 100).toFixed(2);
+      if (dbPlan && dbPlan.priceCents > 0) {
+        expectedCents = dbPlan.priceCents;
+        expectedCurrency = (dbPlan.currency || 'USD').toUpperCase();
       }
     } catch (lookupError: unknown) {
       console.warn(
@@ -82,15 +124,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const amount = body.resource?.amount;
-    const paidValue = amount?.value !== undefined ? Number(amount.value) : Number.NaN;
-    const expectedValue = Number(expectedAmount);
-    if (
-      amount?.currency_code !== 'USD' ||
-      !Number.isFinite(paidValue) ||
-      !Number.isFinite(expectedValue) ||
-      Math.round(paidValue * 100) !== Math.round(expectedValue * 100)
-    ) {
+    if ((amount?.currency_code || '').toUpperCase() !== expectedCurrency || paidCents !== expectedCents) {
       return NextResponse.json({ error: 'Invalid amount' }, { status: 400 });
     }
 
@@ -98,6 +132,7 @@ export async function POST(req: Request) {
     if (!user) return NextResponse.json({ error: 'Unknown user' }, { status: 404 });
 
     if (
+      user.subscriptionId !== captureRef ||
       user.plan !== expected.dbPlan ||
       user.subscriptionStatus !== 'ACTIVE' ||
       user.planSource !== 'PAYPAL'
@@ -109,8 +144,9 @@ export async function POST(req: Request) {
           planSource: 'PAYPAL',
           planStartedAt: new Date(),
           planExpiresAt: null,
+          subscriptionId: captureRef,
           subscriptionStatus: 'ACTIVE',
-          role: user.role === 'ADMIN' ? 'ADMIN' : (expected.role || 'USER'),
+          role: user.role === 'ADMIN' ? 'ADMIN' : expected.role || 'USER',
         },
       });
     }

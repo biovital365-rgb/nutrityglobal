@@ -12,6 +12,14 @@ export function isPayPalPlan(value: string): value is PayPalPlan {
   return Object.prototype.hasOwnProperty.call(PAYPAL_PLANS, value);
 }
 
+export function normalizePlanKeyToPayPal(value: string): PayPalPlan | null {
+  const lower = value.trim().toLowerCase();
+  if (lower === "basic") return "basic";
+  if (lower === "advanced" || lower === "premium") return "premium";
+  if (lower === "elite" || lower === "coach") return "coach";
+  return null;
+}
+
 export function paypalBaseUrl() {
   return process.env.NEXT_PUBLIC_PAYPAL_ENVIRONMENT === "sandbox"
     ? "https://api-m.sandbox.paypal.com"
@@ -38,10 +46,25 @@ export async function getPayPalAccessToken() {
   return data.access_token;
 }
 
-export function parsePayPalCustomId(customId: string) {
+export type ParsedPayPalCustomId =
+  | { kind: "plan"; userId: string; plan: PayPalPlan }
+  | { kind: "ebook"; userId: string; ebookId: string };
+
+export function parsePayPalCustomId(customId: string): ParsedPayPalCustomId | null {
+  if (customId.startsWith("ebook:")) {
+    const parts = customId.split(":");
+    if (parts.length !== 3 || !parts[1] || !parts[2]) return null;
+    return { kind: "ebook", userId: parts[1], ebookId: parts[2] };
+  }
+  if (customId.startsWith("plan:")) {
+    const parts = customId.split(":");
+    if (parts.length !== 3 || !parts[1]) return null;
+    const plan = normalizePlanKeyToPayPal(parts[2]);
+    return plan ? { kind: "plan", userId: parts[1], plan } : null;
+  }
   const separator = customId.lastIndexOf(":");
   if (separator < 1) return null;
   const userId = customId.slice(0, separator);
-  const plan = customId.slice(separator + 1);
-  return isPayPalPlan(plan) ? { userId, plan } : null;
+  const plan = normalizePlanKeyToPayPal(customId.slice(separator + 1));
+  return plan ? { kind: "plan", userId, plan } : null;
 }

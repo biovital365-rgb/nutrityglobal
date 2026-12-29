@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getAuthenticatedUser } from '@/lib/authz';
 import { verifySignedDownloadToken } from '@/lib/signed-url';
+import { getSupabaseAdmin } from '@/lib/supabase';
 
 function sanitizeFilename(title: string): string {
   const base = title
@@ -54,6 +55,30 @@ export async function GET(req: Request) {
       }
     }
 
+    const filename = sanitizeFilename(ebook.title);
+    const storagePrefix = 'storage://academy-assets/';
+
+    if (ebook.fileUrl.startsWith(storagePrefix)) {
+      const objectPath = ebook.fileUrl.slice(storagePrefix.length).replace(/^\/+/, '');
+      const { data: blob, error: dlError } = await getSupabaseAdmin()
+        .storage.from('academy-assets')
+        .download(objectPath);
+      if (dlError || !blob) {
+        console.error('[EBOOK_STORAGE_DOWNLOAD_ERROR]', { ebookId: ebook.id, error: dlError?.message });
+        return NextResponse.json({ error: 'No se pudo obtener el archivo privado' }, { status: 502 });
+      }
+      const buffer = Buffer.from(await blob.arrayBuffer());
+      return new NextResponse(buffer, {
+        status: 200,
+        headers: {
+          'Content-Type': blob.type || 'application/pdf',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
+
     if (!ebook.fileUrl || !ebook.fileUrl.startsWith('https://')) {
       return NextResponse.json({ error: 'Origen de archivo inválido' }, { status: 400 });
     }
@@ -68,7 +93,6 @@ export async function GET(req: Request) {
     }
 
     const contentType = upstream.headers.get('content-type') || 'application/pdf';
-    const filename = sanitizeFilename(ebook.title);
 
     return new NextResponse(upstream.body, {
       status: 200,

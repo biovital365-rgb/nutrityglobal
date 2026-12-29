@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { createClient } from "@/utils/supabase/client";
 import { registerClinic } from "@/actions/db-actions";
-import { createCheckoutSession } from "@/actions/stripe-actions";
+import { captureOrder, createOrder } from "@/actions/paypal-actions";
+import { PayPalButtons, PayPalScriptProvider } from "@paypal/react-paypal-js";
 import { Crown, Loader2, Sparkles, Building } from "lucide-react";
 import Link from "next/link";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -20,6 +21,7 @@ export default function ClinicSignupPage() {
         clinicName: ""
     });
     
+    const paypalClientId = process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID || "";
     const [isProcessing, setIsProcessing] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [userId, setUserId] = useState<string | null>(null);
@@ -59,20 +61,7 @@ export default function ClinicSignupPage() {
         }
     };
 
-    const handleCheckout = async () => {
-        if (!userId) return;
-        setIsProcessing(true);
-        setError(null);
-        trackEvent("checkout_started", { plan: "ELITE", source: "professional_signup" });
-        try {
-            const result = await createCheckoutSession(userId, "ELITE");
-            if (!result.url) throw new Error(result.error || "No se pudo iniciar el pago");
-            window.location.assign(result.url);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : "No se pudo iniciar el pago");
-            setIsProcessing(false);
-        }
-    };
+    // Step 2 uses PayPalButtons directly with createOrder / captureOrder
 
     return (
         <div className="min-h-screen bg-[#fbf8f1] flex flex-col justify-center py-12 px-6 lg:px-8 font-sans text-[#2d3748]">
@@ -161,10 +150,39 @@ export default function ClinicSignupPage() {
                                 </ul>
                             </div>
 
-                            <button type="button" disabled={isProcessing} onClick={handleCheckout} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#17324d] px-5 py-4 font-bold text-white disabled:opacity-60">
-                                {isProcessing ? <><Loader2 className="h-5 w-5 animate-spin" /> Preparando pago...</> : "Continuar al pago seguro"}
-                            </button>
-                            <p className="text-center text-xs leading-5 text-[#2d3748]/65">Suscripción mensual en USD procesada por Stripe. Puedes cancelarla desde el portal de facturación.</p>
+                            {paypalClientId ? (
+                                <PayPalScriptProvider options={{ clientId: paypalClientId, currency: "USD", intent: "capture" }}>
+                                    <PayPalButtons
+                                        style={{ layout: "vertical", color: "gold", shape: "rect", label: "pay", height: 46, tagline: false }}
+                                        createOrder={async () => {
+                                            setError(null);
+                                            trackEvent("checkout_started", { plan: "ELITE", source: "professional_signup" });
+                                            const res = await createOrder(userId, "ELITE");
+                                            if (!res.success || !res.orderId) {
+                                                const msg = res.error || "No se pudo iniciar el pago con PayPal";
+                                                setError(msg);
+                                                throw new Error(msg);
+                                            }
+                                            return res.orderId;
+                                        }}
+                                        onApprove={async (data) => {
+                                            const cap = await captureOrder(data.orderID, userId, "ELITE");
+                                            if (!cap.success) {
+                                                setError(cap.error || "No se pudo confirmar el pago");
+                                                return;
+                                            }
+                                            window.location.assign("/dashboard?checkout=success");
+                                        }}
+                                        onCancel={() => setError("Pago cancelado. Puedes reintentar cuando quieras.")}
+                                        onError={() => setError("Ocurrió un problema con PayPal. Intenta nuevamente.")}
+                                    />
+                                </PayPalScriptProvider>
+                            ) : (
+                                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800 text-center">
+                                    PayPal no está configurado en este entorno.
+                                </div>
+                            )}
+                            <p className="text-center text-xs leading-5 text-[#2d3748]/65">Pago en USD procesado de forma segura mediante PayPal.</p>
                         </div>
                     )}
                 </div>

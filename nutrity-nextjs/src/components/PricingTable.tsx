@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowRight, Check, Crown, Gift, Loader2, Shield, Star, Zap } from 'lucide-react';
+import { PayPalButtons, PayPalScriptProvider } from '@paypal/react-paypal-js';
+import { Check, Crown, Gift, Loader2, Shield, Star, Zap } from 'lucide-react';
 import Link from 'next/link';
-import { createCheckoutSession, createCustomerPortal } from '@/actions/stripe-actions';
+import { captureOrder, createOrder } from '@/actions/paypal-actions';
 import { getPublicPlans } from '@/actions/plan-actions';
 import {
   billingPeriodLabel,
@@ -54,8 +55,9 @@ function getPlanVisuals(planKey: PlanKey) {
 export const PricingTable: React.FC<PricingTableProps> = ({ currentPlan = 'FREE', userId }) => {
   const [plans, setPlans] = useState<PublicPlan[]>([]);
   const [isLoadingPlans, setIsLoadingPlans] = useState(true);
-  const [loading, setLoading] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const paypalClientId = process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID || '';
 
   useEffect(() => {
     let active = true;
@@ -69,7 +71,7 @@ export const PricingTable: React.FC<PricingTableProps> = ({ currentPlan = 'FREE'
       })
       .catch((error) => {
         console.error('Error loading public plans:', error);
-        if (active) setStatusMessage('No se pudieron cargar los planes en este momento.');
+        if (active) setErrorMessage('No se pudieron cargar los planes en este momento.');
       })
       .finally(() => {
         if (active) setIsLoadingPlans(false);
@@ -80,47 +82,17 @@ export const PricingTable: React.FC<PricingTableProps> = ({ currentPlan = 'FREE'
     };
   }, []);
 
-  const handleUpgrade = async (plan: PublicPlan) => {
-    setStatusMessage(null);
-
-    if (isPlanCurrentlyFree(plan)) {
-      const promoText = isPromoActive(plan)
-        ? ` por ${plan.freeMonths === 1 ? '1 mes' : `${plan.freeMonths} meses`}`
-        : '';
-      setStatusMessage(
-        `${plan.displayName} está disponible gratis${promoText} sin tarjeta de crédito. No se realiza ningún cobro.`
-      );
-      return;
-    }
-
-    if (plan.planKey === 'FREE') return;
-
-    setLoading(plan.planKey);
-    trackEvent('checkout_started', { plan: plan.planKey, source: 'stripe' });
-    const { url, error } = await createCheckoutSession(userId, plan.planKey);
-    if (url) {
-      window.location.assign(url);
-    } else {
-      console.error(error);
-      setStatusMessage(error || 'Hubo un error al iniciar el pago.');
-      setLoading(null);
-    }
+  const handleFreeInfo = (plan: PublicPlan) => {
+    setErrorMessage(null);
+    const promoText = isPromoActive(plan)
+      ? ` por ${plan.freeMonths === 1 ? '1 mes' : `${plan.freeMonths} meses`}`
+      : '';
+    setStatusMessage(
+      `${plan.displayName} está disponible gratis${promoText} sin tarjeta de crédito. No se realiza ningún cobro.`
+    );
   };
 
-  const handleManageBilling = async () => {
-    setLoading('PORTAL');
-    setStatusMessage(null);
-    const { url, error } = await createCustomerPortal(userId);
-    if (url) {
-      window.location.assign(url);
-    } else {
-      console.error(error);
-      setStatusMessage(error || 'Hubo un error abriendo el portal de facturación.');
-      setLoading(null);
-    }
-  };
-
-  return (
+  const inner = (
     <div className="w-full py-10">
       <div className="text-center mb-10">
         <h2 className="text-3xl font-bold text-[#17324d] mb-3">Elige el apoyo que necesitas</h2>
@@ -135,6 +107,15 @@ export const PricingTable: React.FC<PricingTableProps> = ({ currentPlan = 'FREE'
           className="max-w-4xl mx-auto mb-8 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm font-semibold text-[#1e5233] text-center"
         >
           {statusMessage}
+        </div>
+      )}
+
+      {errorMessage && (
+        <div
+          role="alert"
+          className="max-w-4xl mx-auto mb-8 rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm font-semibold text-red-700 text-center"
+        >
+          {errorMessage}
         </div>
       )}
 
@@ -225,26 +206,46 @@ export const PricingTable: React.FC<PricingTableProps> = ({ currentPlan = 'FREE'
                 ) : currentlyFree ? (
                   <button
                     type="button"
-                    onClick={() => handleUpgrade(plan)}
+                    onClick={() => handleFreeInfo(plan)}
                     className="w-full py-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 bg-[#3a6447] text-white hover:bg-[#2d5038] transition-all shadow-md"
                   >
                     <Gift className="w-4 h-4" aria-hidden="true" />
                     Disponible gratis sin tarjeta
                   </button>
+                ) : paypalClientId ? (
+                  <PayPalButtons
+                    style={{ layout: 'vertical', color: 'gold', shape: 'rect', label: 'pay', height: 44, tagline: false }}
+                    createOrder={async () => {
+                      setErrorMessage(null);
+                      setStatusMessage(null);
+                      trackEvent('checkout_started', { plan: plan.planKey, source: 'paypal' });
+                      const res = await createOrder(userId, plan.planKey);
+                      if (!res.success || !res.orderId) {
+                        const msg = res.error || 'No se pudo iniciar el pago con PayPal.';
+                        setErrorMessage(msg);
+                        throw new Error(msg);
+                      }
+                      return res.orderId;
+                    }}
+                    onApprove={async (data) => {
+                      const cap = await captureOrder(data.orderID, userId, plan.planKey);
+                      if (!cap.success) {
+                        setErrorMessage(cap.error || 'No se pudo confirmar el pago.');
+                        return;
+                      }
+                      window.location.assign('/dashboard?checkout=success');
+                    }}
+                    onCancel={() => {
+                      setErrorMessage('Pago cancelado. Puedes reintentar cuando quieras.');
+                    }}
+                    onError={() => {
+                      setErrorMessage('Ocurrió un error con PayPal. Intenta nuevamente.');
+                    }}
+                  />
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleUpgrade(plan)}
-                    disabled={loading !== null}
-                    className={`w-full py-4 rounded-xl font-bold text-xs flex items-center justify-center gap-3 transition-all ${
-                      loading === plan.planKey
-                        ? 'bg-[#fbf8f1] text-slate-500 cursor-wait'
-                        : 'bg-[#17324d] text-white hover:bg-[#2f6fed] shadow-lg shadow-[#17324d]/20'
-                    }`}
-                  >
-                    {loading === plan.planKey ? 'Procesando...' : 'Obtener Plan'}
-                    {loading !== plan.planKey && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
-                  </button>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800 text-center">
+                    PayPal no está configurado en este entorno.
+                  </div>
                 )}
               </motion.div>
             );
@@ -252,25 +253,27 @@ export const PricingTable: React.FC<PricingTableProps> = ({ currentPlan = 'FREE'
         </div>
       )}
 
-      {currentPlan !== 'FREE' && (
-        <div className="mt-12 text-center">
-          <button
-            type="button"
-            onClick={handleManageBilling}
-            disabled={loading === 'PORTAL'}
-            className="text-sm font-medium text-slate-600 hover:text-[#17324d] underline transition-colors"
-          >
-            {loading === 'PORTAL' ? 'Cargando portal...' : 'Administrar mi suscripción (Portal de Facturación)'}
-          </button>
-        </div>
-      )}
       <p className="mx-auto mt-8 max-w-3xl text-center text-xs leading-5 text-slate-600">
-        Precios en USD. Las suscripciones pagadas se renuevan según su periodicidad hasta que las canceles desde el portal de facturación. Los impuestos aplicables se muestran antes de pagar. Consulta los{' '}
+        Precios en USD procesados de forma segura mediante PayPal. No se realizan cobros en planes gratuitos o promocionales. Consulta los{' '}
         <Link href="/terms" className="font-bold underline text-[#17324d]">
           Términos de Uso
         </Link>
         .
       </p>
     </div>
+  );
+
+  if (!paypalClientId) return inner;
+
+  return (
+    <PayPalScriptProvider
+      options={{
+        clientId: paypalClientId,
+        currency: 'USD',
+        intent: 'capture',
+      }}
+    >
+      {inner}
+    </PayPalScriptProvider>
   );
 };

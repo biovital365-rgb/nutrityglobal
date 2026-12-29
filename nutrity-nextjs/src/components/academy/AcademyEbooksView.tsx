@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { BookOpen, Download, CreditCard, Loader2, CheckCircle2, ShoppingBag } from "lucide-react";
+import { PayPalButtons, PayPalScriptProvider } from "@paypal/react-paypal-js";
+import { BookOpen, Download, Loader2, CheckCircle2, ShoppingBag } from "lucide-react";
 import { getEbooksForUser, getSignedEbookDownloadUrl } from "@/actions/skool-actions";
-import { createEbookCheckoutSession } from "@/actions/stripe-actions";
+import { captureEbookPayPalOrder, createEbookPayPalOrder } from "@/actions/paypal-actions";
 import { formatEbookPrice } from "@/lib/academy";
 
 export interface AcademyEbookItem {
@@ -23,6 +24,9 @@ export function AcademyEbooksView() {
     const [loading, setLoading] = useState(true);
     const [busyId, setBusyId] = useState<string | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+    const paypalClientId = process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID || "";
 
     const loadEbooks = useCallback(async () => {
         setLoading(true);
@@ -63,31 +67,10 @@ export function AcademyEbooksView() {
         }
     };
 
-    const handleBuyStripe = async (ebookId: string) => {
-        setBusyId(ebookId);
-        setErrorMsg(null);
-        try {
-            const res = await createEbookCheckoutSession(ebookId);
-            if (res?.error) {
-                setErrorMsg(res.error);
-                return;
-            }
-            if (res?.url) {
-                window.location.href = res.url;
-            } else {
-                setErrorMsg("No se pudo iniciar la sesión de pago.");
-            }
-        } catch (err) {
-            setErrorMsg(err instanceof Error ? err.message : "Error al iniciar el pago con Stripe.");
-        } finally {
-            setBusyId(null);
-        }
-    };
-
     const myEbooks = ebooks.filter((e) => e.priceCents === 0 || purchasedIds.includes(e.id));
     const displayedEbooks = activeSection === "mine" ? myEbooks : ebooks;
 
-    return (
+    const content = (
         <div className="space-y-6">
             {/* Toggle Tienda / Mis eBooks */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -125,8 +108,14 @@ export function AcademyEbooksView() {
                 </div>
             </div>
 
+            {successMsg && (
+                <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-[#1e5233]">
+                    {successMsg}
+                </div>
+            )}
+
             {errorMsg && (
-                <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
                     {errorMsg}
                 </div>
             )}
@@ -163,9 +152,13 @@ export function AcademyEbooksView() {
                                 key={ebook.id}
                                 className="flex flex-col overflow-hidden rounded-2xl border border-[#17324d]/10 bg-white shadow-sm transition-all hover:border-[#2f6b5d]/40 hover:shadow-md"
                             >
-                                <div className="relative h-48 w-full overflow-hidden bg-[#fbf8f1]">
+                                <div className="relative h-52 w-full overflow-hidden bg-[#fbf8f1]">
                                     <img
-                                        src={ebook.coverUrl || "/food-placeholder.svg"}
+                                        src={
+                                            ebook.coverUrl?.startsWith("storage://")
+                                                ? `/api/academic/ebook-cover?id=${encodeURIComponent(ebook.id)}`
+                                                : ebook.coverUrl || "/food-placeholder.svg"
+                                        }
                                         alt={ebook.title}
                                         loading="lazy"
                                         onError={(e) => {
@@ -215,20 +208,48 @@ export function AcademyEbooksView() {
                                                 )}
                                                 Descargar ahora
                                             </button>
+                                        ) : paypalClientId ? (
+                                            <div className="space-y-2">
+                                                <PayPalButtons
+                                                    style={{ layout: "horizontal", color: "gold", shape: "rect", label: "pay", height: 42, tagline: false }}
+                                                    createOrder={async () => {
+                                                        setErrorMsg(null);
+                                                        setSuccessMsg(null);
+                                                        const res = await createEbookPayPalOrder(ebook.id);
+                                                        if (!res.success || !res.orderId) {
+                                                            const msg = res.error || "No se pudo iniciar la orden PayPal.";
+                                                            setErrorMsg(msg);
+                                                            throw new Error(msg);
+                                                        }
+                                                        return res.orderId;
+                                                    }}
+                                                    onApprove={async (data) => {
+                                                        setBusyId(ebook.id);
+                                                        try {
+                                                            const cap = await captureEbookPayPalOrder(data.orderID);
+                                                            if (!cap.success) {
+                                                                setErrorMsg(cap.error || "No se pudo confirmar el pago.");
+                                                                return;
+                                                            }
+                                                            setSuccessMsg(`"${ebook.title}" desbloqueado en Mis eBooks.`);
+                                                            await loadEbooks();
+                                                            setActiveSection("mine");
+                                                        } finally {
+                                                            setBusyId(null);
+                                                        }
+                                                    }}
+                                                    onCancel={() => {
+                                                        setErrorMsg("Pago cancelado. Puedes reintentar cuando quieras.");
+                                                    }}
+                                                    onError={() => {
+                                                        setErrorMsg("Ocurrió un problema con PayPal. Intenta nuevamente.");
+                                                    }}
+                                                />
+                                            </div>
                                         ) : (
-                                            <button
-                                                type="button"
-                                                disabled={isBusy}
-                                                onClick={() => handleBuyStripe(ebook.id)}
-                                                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#17324d] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-[#2f6fed] disabled:opacity-50"
-                                            >
-                                                {isBusy ? (
-                                                    <Loader2 className="h-4 w-4 animate-spin" />
-                                                ) : (
-                                                    <CreditCard className="h-4 w-4" />
-                                                )}
-                                                Comprar con Stripe
-                                            </button>
+                                            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                                                PayPal no está configurado en este entorno.
+                                            </div>
                                         )}
                                         {isPurchased && !isFree && (
                                             <p className="mt-2 flex items-center justify-center gap-1 text-[11px] font-semibold text-[#3a6447]">
@@ -244,5 +265,19 @@ export function AcademyEbooksView() {
                 </div>
             )}
         </div>
+    );
+
+    if (!paypalClientId) return content;
+
+    return (
+        <PayPalScriptProvider
+            options={{
+                clientId: paypalClientId,
+                currency: "USD",
+                intent: "capture",
+            }}
+        >
+            {content}
+        </PayPalScriptProvider>
     );
 }

@@ -33,7 +33,14 @@ const saveEbookSchema = z.object({
   title: z.string().trim().min(2).max(160),
   description: z.string().trim().min(2).max(4000),
   coverUrl: z.string().trim().min(1),
-  fileUrl: z.string().trim().url('La URL del archivo debe ser válida'),
+  fileUrl: z
+    .string()
+    .trim()
+    .min(1)
+    .refine(
+      (v) => v.startsWith('https://') || v.startsWith('storage://academy-assets/'),
+      'La URL del archivo debe iniciar con https:// o storage://academy-assets/'
+    ),
   priceCents: z.number().int().min(0),
   currency: z.string().trim().min(3).max(6).default('USD'),
   gatewayPriceId: z.string().trim().nullable().optional(),
